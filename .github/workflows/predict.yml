@@ -1,0 +1,48 @@
+name: Cloud AI Stock Predictor (NSE)
+
+on:
+  workflow_dispatch:
+    inputs:
+      horizon:
+        description: "Prediction range (day or month)"
+        required: true
+        default: "day"
+  schedule:
+    # Runs automatically Monday-Friday at 03:00 UTC (08:30 AM IST)
+    - cron: "0 3 * * 1-5"
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Cloud Dependencies
+        run: |
+          pip install yfinance pandas numpy scikit-learn
+          npm install rss-parser
+
+      - name: Run Top 10 Day-Range Prediction
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          HORIZON: "day"
+          TOP_N: "10"
+        run: node predict.js
+
+      - name: Run Top 10 Month-Range Prediction
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          HORIZON: "month"
+          TOP_N: "10"
+        run: node predict.js
