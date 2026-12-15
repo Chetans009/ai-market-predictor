@@ -20,11 +20,11 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install Cloud Dependencies
         run: |
-          pip install yfinance pandas numpy scikit-learn
+          pip install --upgrade yfinance pandas numpy scikit-learn
           npm init -y
           npm install rss-parser
 
