@@ -1,92 +1,109 @@
-const { spawn } = require("child_process");
-const Parser = require("rss-parser");
+import sys
+import json
+import warnings
+import numpy as np
+import pandas as pd
+import yfinance as yf
+from sklearn.ensemble import GradientBoostingRegressor
 
-const parser = new Parser();
-const horizon = (process.env.HORIZON || "day").toLowerCase();
-const topN = process.env.TOP_N || "10";
+warnings.filterwarnings("ignore")
 
-async function getFreeNews(symbol) {
-  try {
-    const q = encodeURIComponent(`${symbol} NSE stock news`);
-    const feed = await parser.parseURL(
-      `https://google.com{q}&hl=en-IN&gl=IN&ceid=IN:en`
-    );
-    return feed.items.slice(0, 3).map((i) => i.title).join(" | ");
-  } catch {
-    return "No recent headlines.";
-  }
-}
+NSE_TICKERS = [
+    "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS",
+    "BHARTIARTL.NS", "SBIN.NS", "LT.NS", "ITC.NS", "AXISBANK.NS",
+    "KOTAKBANK.NS", "BAJFINANCE.NS", "SUNPHARMA.NS", "MARUTI.NS", "TMPV.NS",
+    "HCLTECH.NS", "NTPC.NS", "TITAN.NS", "M&M.NS", "ADANIENT.NS"
+]
 
-async function getCloudAIReason(stock, headlines) {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return "Set GROQ_API_KEY secret for AI summary";
+def compute_features(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df["ret_1d"] = df["Close"].pct_change(1)
+    df["ret_5d"] = df["Close"].pct_change(5)
+    df["ret_21d"] = df["Close"].pct_change(21)
+    df["volatility_14d"] = df["ret_1d"].rolling(14).std()
+    df["sma_10_ratio"] = df["Close"] / df["Close"].rolling(10).mean() - 1
+    df["sma_50_ratio"] = df["Close"] / df["Close"].rolling(50).mean() - 1
 
-  try {
-    const res = await fetch("https://groq.com", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
-        messages: [
-          {
-            role: "user",
-            content: `Indian equity analyst: Summarize outlook for ${stock.symbol} (NSE) in 1 crisp sentence (max 15 words). Pred ${horizon} return: ${stock.pred_return_pct}%, RSI: ${stock.rsi}. News: ${headlines}`,
-          },
-        ],
-        temperature: 0.3,
-        max_tokens: 60,
-      }),
-    });
-    const data = await res.json();
-    return data.choices?.[0]?.message?.content?.trim() || "Momentum signal";
-  } catch {
-    return "Technical momentum signal";
-  }
-}
+    delta = df["Close"].diff()
+    gain = delta.clip(lower=0).rolling(14).mean()
+    loss = -delta.clip(upper=0).rolling(14).mean()
+    rs = gain / (loss + 1e-9)
+    df["rsi_14"] = 100 - (100 / (1 + rs))
+    df["vol_ratio"] = df["Volume"] / (df["Volume"].rolling(20).mean() + 1)
+    return df
 
-console.log(`\n=== CLOUD AI MARKET PREDICTOR [${horizon.toUpperCase()} | TOP ${topN}] ===\n`);
+def predict_stock(df: pd.DataFrame, symbol: str, forward_days: int) -> dict | None:
+    try:
+        df = df.dropna(subset=["Close", "Volume"])
+        if len(df) < 100:
+            return None
 
-const py = spawn("python3", ["engine.py", horizon, topN]);
-let output = "";
-let err = "";
+        df = compute_features(df)
+        df["target"] = df["Close"].shift(-forward_days) / df["Close"] - 1
 
-py.stdout.on("data", (d) => (output += d.toString()));
-py.stderr.on("data", (d) => (err += d.toString()));
+        feature_cols = [
+            "ret_1d", "ret_5d", "ret_21d", "volatility_14d",
+            "sma_10_ratio", "sma_50_ratio", "rsi_14", "vol_ratio"
+        ]
 
-py.on("close", async (code) => {
-  if (code !== 0) {
-    console.error("Python Engine Error (code " + code + "):", err);
-    process.exit(1);
-  }
+        latest_features = df[feature_cols].iloc[-1:].dropna()
+        train_df = df.dropna(subset=feature_cols + ["target"])
 
-  let parsed;
-  try {
-    parsed = JSON.parse(output.trim());
-  } catch (e) {
-    console.error("Failed to parse Python output:", output, "\nStderr:", err);
-    process.exit(1);
-  }
+        if latest_features.empty or len(train_df) < 50:
+            return None
 
-  const rows = [];
-  for (let i = 0; i < parsed.predictions.length; i++) {
-    const s = parsed.predictions[i];
-    const news = await getFreeNews(s.symbol);
-    const reason = await getCloudAIReason(s, news);
+        model = GradientBoostingRegressor(
+            n_estimators=100, max_depth=3, learning_rate=0.05, random_state=42
+        )
+        model.fit(train_df[feature_cols], train_df["target"])
 
-    rows.push({
-      Rank: i + 1,
-      Symbol: s.symbol,
-      "CMP (₹)": s.price,
-      [`Est (${parsed.forward_days}d)`]: `${s.pred_return_pct > 0 ? "+" : ""}${s.pred_return_pct}%`,
-      "Target (₹)": s.target_price,
-      RSI: s.rsi,
-      Conf: `${s.confidence}%`,
-      "Cloud AI Catalyst": reason,
-    });
-  }
+        pred_return = float(model.predict(latest_features)[0])
+        last_close = float(df["Close"].iloc[-1])
+        rsi_val = float(df["rsi_14"].iloc[-1])
+        vol_val = float(df["volatility_14d"].iloc[-1])
 
-  console.table(rows);
-});
+        sharpe_proxy = pred_return / (vol_val * np.sqrt(forward_days) + 1e-6)
+        confidence = int(np.clip(50 + sharpe_proxy * 25, 15, 95))
+        signal = "STRONG BUY" if pred_return > 0.03 else ("BUY" if pred_return > 0.01 else "WATCH")
+
+        return {
+            "symbol": symbol.replace(".NS", ""),
+            "price": round(last_close, 2),
+            "pred_return_pct": round(pred_return * 100, 2),
+            "target_price": round(last_close * (1 + pred_return), 2),
+            "rsi": round(rsi_val, 1),
+            "confidence": confidence,
+            "signal": signal
+        }
+    except Exception as e:
+        sys.stderr.write(f"Error scoring {symbol}: {e}\n")
+        return None
+
+def main():
+    horizon = sys.argv[1] if len(sys.argv) > 1 else "day"
+    top_n = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+    forward_days = 5 if horizon == "day" else 21
+
+    # Batch download all tickers in 1 HTTP call to prevent Yahoo rate-limiting
+    raw_data = yf.download(
+        NSE_TICKERS, period="2y", interval="1d", group_by="ticker", progress=False, threads=True
+    )
+
+    if raw_data is None or raw_data.empty:
+        sys.stderr.write("Warning: Yahoo Finance returned empty dataset.\n")
+        print(json.dumps({"horizon": horizon, "forward_days": forward_days, "predictions": []}))
+        return
+
+    results = []
+    for ticker in NSE_TICKERS:
+        if ticker in raw_data.columns.get_level_values(0):
+            stock_df = raw_data[ticker].copy()
+            res = predict_stock(stock_df, ticker, forward_days)
+            if res:
+                results.append(res)
+
+    ranked = sorted(results, key=lambda x: (x["pred_return_pct"], x["confidence"]), reverse=True)[:top_n]
+    print(json.dumps({"horizon": horizon, "forward_days": forward_days, "predictions": ranked}))
+
+if __name__ == "__main__":
+    main()
