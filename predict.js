@@ -1,4 +1,3 @@
-javascript
 const { spawn } = require("child_process");
 const Parser = require("rss-parser");
 
@@ -20,7 +19,7 @@ async function getFreeNews(symbol) {
 
 async function getCloudAIReason(stock, headlines) {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return "Set GROQ_API_KEY secret for AI catalyst summary";
+  if (!apiKey) return "Set GROQ_API_KEY secret for AI summary";
 
   try {
     const res = await fetch("https://groq.com", {
@@ -59,13 +58,19 @@ py.stderr.on("data", (d) => (err += d.toString()));
 
 py.on("close", async (code) => {
   if (code !== 0) {
-    console.error("Python Engine Error:", err);
+    console.error("Python Engine Error (code " + code + "):", err);
     process.exit(1);
   }
 
-  const parsed = JSON.parse(output);
-  const rows = [];
+  let parsed;
+  try {
+    parsed = JSON.parse(output.trim());
+  } catch (e) {
+    console.error("Failed to parse Python output:", output, "\nStderr:", err);
+    process.exit(1);
+  }
 
+  const rows = [];
   for (let i = 0; i < parsed.predictions.length; i++) {
     const s = parsed.predictions[i];
     const news = await getFreeNews(s.symbol);
