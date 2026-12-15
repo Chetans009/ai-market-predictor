@@ -2,13 +2,7 @@ name: Cloud AI Stock Predictor (NSE)
 
 on:
   workflow_dispatch:
-    inputs:
-      horizon:
-        description: "Prediction range (day or month)"
-        required: true
-        default: "day"
   schedule:
-    # Runs automatically Monday-Friday at 03:00 UTC (08:30 AM IST)
     - cron: "0 3 * * 1-5"
 
 jobs:
@@ -31,6 +25,7 @@ jobs:
       - name: Install Cloud Dependencies
         run: |
           pip install yfinance pandas numpy scikit-learn
+          npm init -y
           npm install rss-parser
 
       - name: Run Top 10 Day-Range Prediction
