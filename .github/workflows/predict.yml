@@ -17,27 +17,19 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install Cloud Dependencies
-        run: |
-          pip install --upgrade yfinance pandas numpy scikit-learn
-          npm init -y
-          npm install rss-parser
+      - name: Install Python Dependencies
+        run: pip install --upgrade yfinance pandas numpy scikit-learn
 
       - name: Run Top 10 Day-Range Prediction
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "day"
           TOP_N: "10"
-        run: node predict.js
+        run: python3 run_predictor.py
 
       - name: Run Top 10 Month-Range Prediction
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "month"
           TOP_N: "10"
-        run: node predict.js
+        run: python3 run_predictor.py
