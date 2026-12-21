@@ -210,7 +210,10 @@ def build_readme(scorecard_summary: str, updated_at: str):
         "*(View full historical log in [`predictions_history.csv`](predictions_history.csv) and [`SCORECARD.md`](SCORECARD.md))*\n",
     ]
 
-    for h_key, title in [("day", "2. Top 10 Short-Term Breakout Picks (Day / Swing Range)"), ("month", "3. Top 10 Positional Momentum Picks (Month / 21-Day Range)")]:
+    for h_key, title in [
+        ("day", "2. Top 10 Short-Term Breakout Picks (Day / Swing Range)"),
+        ("month", "3. Top 10 Positional Momentum Picks (Month / 21-Day Range)")
+    ]:
         lines.append(f"## {title}")
         fname = f"latest_{h_key}.json"
         if os.path.exists(fname):
@@ -224,4 +227,3 @@ def build_readme(scorecard_summary: str, updated_at: str):
                         f"| {i} | **{s['symbol']}** | ₹{s['price']} | **+{s['pred_return_pct']}%** | "
                         f"₹{s['target_price']} | {s.get('vol_surge', 1.0)}x | {s['confidence']}% | {s.get('reason', '')} |"
                     )
-                lines.append("")
