@@ -91,7 +91,7 @@ def evaluate_and_tune(rows):
             w = load_weights()
             wr = sum(1 for r in ev if "TRUE" in r.get("direction_hit", "")) / len(ev)
             if wr < 0.45:
-                w["min_vol_surge"] = round(min(w["min_vol_surge"] + 0.15, 2.5), 2)
+                w["min_vol_surge"] = round(min(w["min_vol_surge"] + 0.15, 1.25), 2)
             elif wr > 0.65:
                 w["min_vol_surge"] = round(max(w["min_vol_surge"] - 0.1, 1.1), 2)
             with open(WEIGHTS_FILE, "w", encoding="utf-8") as f:
