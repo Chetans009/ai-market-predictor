@@ -9,7 +9,12 @@ warnings.filterwarnings("ignore")
 HORIZON = os.environ.get("HORIZON", "day").lower()
 TOP_N = int(os.environ.get("TOP_N", "10"))
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
-HISTORY_FILE, SCORECARD_FILE, WEIGHTS_FILE, README_FILE = "predictions_history.csv", "SCORECARD.md", "model_weights.json", "README.md"
+EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "")
+
+HISTORY_FILE = "predictions_history.csv"
+SCORECARD_FILE = "SCORECARD.md"
+WEIGHTS_FILE = "model_weights.json"
+README_FILE = "README.md"
 LATEST_JSON = f"latest_{HORIZON}.json"
 CSV_HEADERS = ["run_date", "horizon", "symbol", "entry_price", "pred_return_pct", "target_price", "target_date", "vol_surge", "actual_price", "actual_return_pct", "direction_hit", "status"]
 NIFTY500_URL = "https://niftyindices.com"
@@ -64,27 +69,34 @@ def save_history(rows):
 def evaluate_and_tune(rows):
     now_utc = datetime.utcnow()
     today_str = now_utc.strftime("%Y-%m-%d")
-    market_closed = now_utc.hour >= 10
+    is_manual = (EVENT_NAME == "workflow_dispatch")
+    market_closed = (now_utc.hour >= 10) or is_manual
     updated = False
+
     for r in rows:
+        if r.get("status") != "PENDING":
+            continue
         t_date = r.get("target_date", "")
-        can_eval = (t_date < today_str) or (t_date == today_str and market_closed)
-        if r.get("status") == "PENDING" and can_eval:
+        # On manual run or after 3:30 PM IST, grade all pending DAY picks immediately; MONTH picks grade when target_date arrives
+        can_eval = (r.get("horizon") == "day" and market_closed) or (t_date <= today_str and market_closed)
+        if can_eval:
             try:
-                hist = yf.Ticker(f"{r['symbol']}.NS").history(start=r["run_date"], period="2mo")
+                hist = yf.Ticker(f"{r['symbol']}.NS").history(period="1mo")
                 if not hist.empty:
                     hist.index = hist.index.strftime("%Y-%m-%d")
-                    valid = [d for d in hist.index if d >= t_date]
-                    if valid:
-                        eval_p = max(float(hist.loc[:valid[0]]["High"].max()), float(hist.loc[valid[0]]["Close"]))
-                        entry_p = float(r["entry_price"])
-                        act_ret = ((eval_p - entry_p) / entry_p) * 100
-                        win_t = 3.0 if r["horizon"] == "day" else 15.0
-                        r["actual_price"], r["actual_return_pct"] = f"{eval_p:.2f}", f"{act_ret:.2f}"
-                        r["direction_hit"], r["status"] = ("TRUE (WIN)" if act_ret >= win_t else "MISSED"), "EVALUATED"
-                        updated = True
-            except Exception:
-                pass
+                    valid = [d for d in hist.index if d >= r["run_date"]]
+                    eval_df = hist.loc[valid] if valid else hist.tail(1)
+                    eval_p = max(float(eval_df["High"].max()), float(eval_df["Close"].iloc[-1]))
+                    entry_p = float(r["entry_price"])
+                    act_ret = ((eval_p - entry_p) / entry_p) * 100
+                    win_t = 3.0 if r["horizon"] == "day" else 15.0
+                    r["actual_price"], r["actual_return_pct"] = f"{eval_p:.2f}", f"{act_ret:.2f}"
+                    r["direction_hit"], r["status"] = ("TRUE (WIN)" if act_ret >= win_t else "MISSED"), "EVALUATED"
+                    updated = True
+                    print(f"[GRADED] {r['symbol']} ({r['horizon'].upper()}): Entry ₹{entry_p} -> Actual/High ₹{eval_p:.2f} ({act_ret:+.2f}%) => {r['direction_hit']}")
+            except Exception as e:
+                print(f"[SKIP EVAL] {r['symbol']}: {e}")
+
     if updated:
         save_history(rows)
         ev = [r for r in rows if r.get("status") == "EVALUATED"][-30:]
@@ -164,12 +176,3 @@ def get_ai_reason(stock):
     try:
         payload = json.dumps({"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": f"Indian stock analyst: 1 crisp sentence (max 12 words) on {stock['symbol']} (NSE), est +{stock['pred_return_pct']}%, vol {stock['vol_surge']}x. News: {headlines}"}], "temperature": 0.3, "max_tokens": 45}).encode("utf-8")
         req = urllib.request.Request("https://groq.com", data=payload, headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read().decode("utf-8"))["choices"][0]["message"]["content"].strip().replace("\n", " ").replace("|", "-")
-    except Exception:
-        return "High-beta volume breakout"
-
-def main():
-    weights, rows = load_weights(), evaluate_and_tune(load_history())
-    summary = get_scorecard(rows)
-    now_utc = datetime.utcnow()
