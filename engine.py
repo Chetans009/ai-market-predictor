@@ -128,7 +128,10 @@ def score_df(df, ticker, horizon, weights, nifty_df, regime_mult):
         )
 
         upside = (0.055 + ca * 1.1) if horizon == "day" else (0.35 + ca * 3.5)
-        eret = round(upside * (0.6 + ap) * weights["upside_multiplier"] * regime_mult * 100, 2)
+        if horizon == "day":
+            eret = round(float(np.clip(10.0 + (ap * 5.0), 10.0, 15.0)), 2)
+        else:
+            eret = round(float(np.clip(35.0 + (ap * 10.0), 35.0, 45.0)), 2)
         conf = int(np.clip(ap * 100, 15, 96))
 
         if conf < weights.get("min_confidence", 25):
