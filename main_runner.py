@@ -2,12 +2,15 @@ import csv
 import datetime as dt
 import json
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pandas as pd
 import yfinance as yf
 
 from engine import get_ai_reason, get_nifty500, get_nifty_context, score_df
+
+sys.stdout.reconfigure(line_buffering=True)
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 HISTORY_FILE = "predictions_history.csv"
@@ -46,8 +49,7 @@ def load_weights():
     if os.path.exists(WEIGHTS_FILE):
         try:
             with open(WEIGHTS_FILE, "r", encoding="utf-8") as f:
-                saved = json.load(f)
-                return {**DEFAULT_WEIGHTS, **saved}
+                return {**DEFAULT_WEIGHTS, **json.load(f)}
         except Exception:
             pass
     return DEFAULT_WEIGHTS.copy()
@@ -61,12 +63,8 @@ def save_weights(weights):
 def load_history():
     if not os.path.exists(HISTORY_FILE):
         return []
-    rows = []
     with open(HISTORY_FILE, "r", newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            rows.append(row)
-    return rows
+        return list(csv.DictReader(f))
 
 
 def save_history(rows):
@@ -74,8 +72,7 @@ def save_history(rows):
         writer = csv.DictWriter(f, fieldnames=CSV_HEADERS)
         writer.writeheader()
         for row in rows:
-            clean_row = {k: row.get(k, "") for k in CSV_HEADERS}
-            writer.writerow(clean_row)
+            writer.writerow({k: row.get(k, "") for k in CSV_HEADERS})
 
 
 def load_json_safe(path, default_horizon):
@@ -107,10 +104,9 @@ def load_json_safe(path, default_horizon):
 
 
 def evaluate_and_tune():
-    """Grades PENDING predictions against actual market prices and tunes weights."""
     rows = load_history()
     if not rows:
-        print("No history rows found to grade.", flush=True)
+        print("No history rows found to grade.")
         return
 
     today_str = dt.datetime.now(IST).strftime("%Y-%m-%d")
@@ -134,8 +130,7 @@ def evaluate_and_tune():
             if horizon == "month" and days_elapsed < 28:
                 continue
 
-            ticker = f"{symbol}.NS"
-            hist = yf.Ticker(ticker).history(
+            hist = yf.Ticker(f"{symbol}.NS").history(
                 start=pred_date_str,
                 end=(today_date + dt.timedelta(days=2)).isoformat(),
                 interval="1d",
@@ -166,7 +161,7 @@ def evaluate_and_tune():
                 row["status"] = "MISSED"
                 updated_count += 1
         except Exception as e:
-            print(f"Grade error for {symbol}: {e}", flush=True)
+            print(f"Grade error for {symbol}: {e}")
 
     save_history(rows)
 
@@ -182,7 +177,7 @@ def evaluate_and_tune():
             weights["min_confidence"] = max(20, weights["min_confidence"] - 2)
         save_weights(weights)
 
-    print(f"Graded {updated_count} predictions.", flush=True)
+    print(f"Graded {updated_count} predictions.")
 
 
 def update_scorecard():
@@ -278,7 +273,7 @@ def update_readme(day_data, month_data):
 
 
 def run_scan_for_horizon(horizon, symbols, raw_data, weights, nifty_df, regime_label, regime_mult, top_n):
-    print(f"Scoring {len(symbols)} stocks for horizon: {horizon}...", flush=True)
+    print(f"Scoring {len(symbols)} stocks for horizon: {horizon}...")
     scored = []
 
     def worker(sym):
@@ -300,3 +295,10 @@ def run_scan_for_horizon(horizon, symbols, raw_data, weights, nifty_df, regime_l
             if res:
                 scored.append(res)
 
+    scored.sort(key=lambda x: x.get("score", 0), reverse=True)
+    top_picks = scored[:top_n]
+
+    for pick in top_picks:
+        pick["reason"] = get_ai_reason(pick)
+
+    now_ist = dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
