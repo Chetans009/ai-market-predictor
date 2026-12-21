@@ -161,3 +161,41 @@ def main():
         existing = {(r["run_date"], r["horizon"], r["symbol"]) for r in rows}
         for idx, s in enumerate(top_picks, 1):
             s["reason"] = get_ai_reason(s)
+            print(f"{idx}. {s['symbol']} | CMP: {s['price']} | Target: {s['target_price']} (+{s['pred_return_pct']}%)")
+            if (today_str, HORIZON, s["symbol"]) not in existing:
+                rows.append({"run_date": today_str, "horizon": HORIZON, "symbol": s["symbol"], "entry_price": f"{s['price']:.2f}", "pred_return_pct": f"{s['pred_return_pct']:.2f}", "target_price": f"{s['target_price']:.2f}", "target_date": t_date, "vol_surge": str(s["vol_surge"]), "actual_price": "", "actual_return_pct": "", "direction_hit": "", "status": "PENDING"})
+        with open(LATEST_JSON, "w", encoding="utf-8") as f:
+            json.dump(top_picks, f, indent=2)
+        save_history(rows)
+
+    ev = [r for r in rows if r.get("status") == "EVALUATED"]
+    pend = [r for r in rows if r.get("status") == "PENDING"]
+    wins = sum(1 for r in ev if "TRUE" in r["direction_hit"])
+    summary = f"Evaluated: **{len(ev)}** | Came True: **{(wins/len(ev))*100:.1f}%** ({wins}/{len(ev)}) | Pending: **{len(pend)}**" if ev else f"Pending evaluation: **{len(pend)}** picks awaiting 3:45 PM IST close."
+
+    with open(SCORECARD_FILE, "w", encoding="utf-8") as f:
+        f.write(f"# AI Market Predictor Scorecard\n\n{summary}\n\n| Date | Horizon | Symbol | Entry | Pred % | Actual/High | Actual % | Outcome |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
+        for r in reversed(ev[-50:]):
+            f.write(f"| {r['run_date']} | {r['horizon'].upper()} | {r['symbol']} | {r['entry_price']} | {r['pred_return_pct']}% | {r['actual_price']} | {r['actual_return_pct']}% | **{'✅ TRUE' if 'TRUE' in r['direction_hit'] else '❌ MISSED'}** |\n")
+
+    md = [f"# NSE AI Market Predictor (Nifty 500 Automated Dashboard)\n*Last updated: **{now_str} UTC** (8:30 AM Prediction & 3:45 PM Post-Market Grading)*\n\n## 1. Self-Learning Effectiveness Scorecard\n{summary}\n"]
+    if ev:
+        md.append("## 2. Post-Market Comparison (Which Predictions Came True)\n| Date | Horizon | Symbol | Entry (₹) | Pred % | Actual/High (₹) | Actual % | Result |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+        for r in reversed(ev[-15:]):
+            md.append(f"| {r['run_date']} | {r['horizon'].upper()} | **{r['symbol']}** | ₹{r['entry_price']} | +{r['pred_return_pct']}% | ₹{r['actual_price']} | {r['actual_return_pct']}% | **{'✅ TRUE' if 'TRUE' in r['direction_hit'] else '❌ MISSED'}** |")
+        md.append("")
+    for hk, title in [("day", "3. Top 10 Short-Term Breakout Picks (Day Range)"), ("month", "4. Top 10 Positional Momentum Picks (Month Range)")]:
+        md.append(f"## {title}")
+        fn = f"latest_{hk}.json"
+        if os.path.exists(fn):
+            with open(fn, "r", encoding="utf-8") as f:
+                items = json.load(f)
+            if items:
+                md.append("| Rank | Symbol | CMP (₹) | Est. Move | Target (₹) | Vol Surge | Confidence | AI Catalyst |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+                for i, s in enumerate(items, 1):
+                    md.append(f"| {i} | **{s['symbol']}** | ₹{s['price']} | **+{s['pred_return_pct']}%** | ₹{s['target_price']} | {s['vol_surge']}x | {s['confidence']}% | {s.get('reason', '')} |")
+                md.append("")
+    with open(README_FILE, "w", encoding="utf-8") as f:
+        f.write("\n".join(md))
+
+main()
