@@ -14,6 +14,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -39,10 +42,11 @@ jobs:
 
       - name: Update GitHub Dashboard & History
         run: |
-          ls -la
+          [ -f latest_day.json ] || echo "[]" > latest_day.json
+          [ -f latest_month.json ] || echo "[]" > latest_month.json
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@https://github.com"
-          git add -f README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json || true
-          git commit -m "Auto-update daily NSE AI predictions & scorecard" || echo "Nothing new to commit"
-          git pull --rebase origin main
-          git push origin main
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json 2>/dev/null || true
+          git diff --staged --quiet || git commit -m "Auto-update daily NSE AI predictions & scorecard"
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"
