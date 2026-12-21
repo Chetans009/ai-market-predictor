@@ -3,7 +3,10 @@ name: Cloud AI Stock Predictor (NSE)
 on:
   workflow_dispatch:
   schedule:
+    # 08:30 AM IST (03:00 UTC) - Pre-market Nifty 500 scan
     - cron: "0 3 * * 1-5"
+    # 03:45 PM IST (10:15 UTC) - Post-market same-day grading & self-tuning
+    - cron: "15 10 * * 1-5"
 
 permissions:
   contents: write
@@ -26,14 +29,14 @@ jobs:
       - name: Install Python Dependencies
         run: pip install --upgrade yfinance pandas numpy scikit-learn
 
-      - name: Run Top 10 Day-Range Prediction
+      - name: Run Top 10 Day-Range Prediction & Grading
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "day"
           TOP_N: "10"
         run: python3 run_predictor.py
 
-      - name: Run Top 10 Month-Range Prediction
+      - name: Run Top 10 Month-Range Prediction & Grading
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "month"
@@ -47,5 +50,5 @@ jobs:
           for f in README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json; do
             [ -f "$f" ] && git add -f "$f"
           done
-          git diff --staged --quiet || git commit -m "Auto-update daily NSE AI predictions & scorecard"
+          git diff --staged --quiet || git commit -m "Auto-update Nifty 500 AI predictions & scorecard"
           git push origin HEAD:main
