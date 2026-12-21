@@ -1,56 +1,80 @@
 name: Cloud AI Stock Predictor (NSE)
 
 on:
-  workflow_dispatch:
   schedule:
-    # 08:30 AM IST (03:00 UTC) - Pre-market Nifty 500 scan
-    - cron: "0 3 * * 1-5"
-    # 03:45 PM IST (10:15 UTC) - Post-market same-day grading & self-tuning
-    - cron: "15 10 * * 1-5"
+    # 9:00 AM IST (03:30 UTC) Mon-Fri: Daily Breakout Scan
+    - cron: '30 3 * * 1-5'
+    # 3:45 PM IST (10:15 UTC) Mon-Fri: Post-Market Grading & Weight Tuning
+    - cron: '15 10 * * 1-5'
+    # 8:30 AM IST (03:00 UTC) 1st of every month: Monthly Breakout Scan
+    - cron: '0 3 1 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run mode (predict or grade)'
+        required: true
+        default: 'predict'
+        type: choice
+        options:
+          - predict
+          - grade
+      horizon:
+        description: 'Prediction horizon (day or month)'
+        required: true
+        default: 'day'
+        type: choice
+        options:
+          - day
+          - month
 
 permissions:
   contents: write
 
 jobs:
-  predict:
+  run-predictor:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
 
-      - name: Setup Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: '3.11'
+          cache: 'pip'
 
-      - name: Install Python Dependencies
-        run: pip install --upgrade yfinance pandas numpy scikit-learn
-
-      - name: Run Top 10 Day-Range Prediction & Grading
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          HORIZON: "day"
-          TOP_N: "10"
-        run: python3 run_predictor.py
-
-      - name: Run Top 10 Month-Range Prediction & Grading
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          HORIZON: "month"
-          TOP_N: "10"
-        run: python3 run_predictor.py
-
-      - name: Verify Generated Files & Push to GitHub
+      - name: Install dependencies
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@https://github.com"
-          for f in README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json; do
-            [ -f "$f" ] && git add -f "$f"
-          done
-          git diff --staged --quiet || git commit -m "Auto-update Nifty 500 AI predictions & scorecard"
-          git push origin HEAD:main
+          python -m pip install --upgrade pip
+          pip install yfinance pandas numpy scikit-learn
+
+      - name: Run Predictor / Grader
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TOP_N: "10"
+        run: |
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            RUN_MODE="${{ github.event.inputs.mode }}" HORIZON="${{ github.event.inputs.horizon }}" python run_predictor.py
+          elif [ "${{ github.event.schedule }}" == "15 10 * * 1-5" ]; then
+            RUN_MODE="grade" python run_predictor.py
+          elif [ "${{ github.event.schedule }}" == "0 3 1 * *" ]; then
+            RUN_MODE="predict" HORIZON="month" python run_predictor.py
+          else
+            RUN_MODE="predict" HORIZON="day" python run_predictor.py
+          fi
+
+      - name: Commit and push updated results
+        run: |
+          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.name "github-actions[bot]"
+          git pull --rebase origin main || true
+          git add README.md SCORECARD.md latest_day.json latest_month.json predictions_history.csv model_weights.json 2>/dev/null || true
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update NSE predictions & scorecard [skip ci]"
+            git push origin main
+          else
+            echo "No changes to commit."
+          fi
