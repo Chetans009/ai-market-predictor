@@ -160,3 +160,25 @@ def main():
         s["reason"] = get_ai_reason(s)
         print(f"{idx}. {s['symbol']} | CMP: {s['price']} | Target: {s['target_price']} (+{s['pred_return_pct']}%) | {s['reason']}")
         if (today_str, HORIZON, s["symbol"]) not in existing:
+            rows.append({"run_date": today_str, "horizon": HORIZON, "symbol": s["symbol"], "entry_price": f"{s['price']:.2f}", "pred_return_pct": f"{s['pred_return_pct']:.2f}", "target_price": f"{s['target_price']:.2f}", "target_date": t_date, "vol_surge": str(s["vol_surge"]), "actual_price": "", "actual_return_pct": "", "direction_hit": "", "status": "PENDING"})
+
+    with open(LATEST_JSON, "w", encoding="utf-8") as f:
+        json.dump(top_picks, f, indent=2)
+    save_history(rows)
+
+    md = [f"# NSE AI Market Predictor (Automated Daily Dashboard)\n*Last updated: **{now_str} UTC** (Auto-runs Mon–Fri at 8:30 AM IST)*\n\n## 1. Self-Learning Effectiveness Scorecard\n{summary}\n"]
+    for hk, title in [("day", "2. Top 10 Short-Term Breakout Picks (Day Range)"), ("month", "3. Top 10 Positional Momentum Picks (Month Range)")]:
+        md.append(f"## {title}")
+        fn = f"latest_{hk}.json"
+        if os.path.exists(fn):
+            with open(fn, "r", encoding="utf-8") as f:
+                items = json.load(f)
+            if items:
+                md.append("| Rank | Symbol | CMP (₹) | Est. Move | Target (₹) | Vol Surge | Confidence | AI Catalyst |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+                for i, s in enumerate(items, 1):
+                    md.append(f"| {i} | **{s['symbol']}** | ₹{s['price']} | **+{s['pred_return_pct']}%** | ₹{s['target_price']} | {s['vol_surge']}x | {s['confidence']}% | {s.get('reason', '')} |")
+                md.append("")
+    with open(README_FILE, "w", encoding="utf-8") as f:
+        f.write("\n".join(md))
+
+main()
