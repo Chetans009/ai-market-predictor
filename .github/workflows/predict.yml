@@ -27,6 +27,7 @@ jobs:
         run: pip install --upgrade yfinance pandas numpy scikit-learn
 
       - name: Run Top 10 Day-Range Prediction
+        continue-on-error: true
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "day"
@@ -34,6 +35,7 @@ jobs:
         run: python3 run_predictor.py
 
       - name: Run Top 10 Month-Range Prediction
+        continue-on-error: true
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "month"
@@ -41,6 +43,7 @@ jobs:
         run: python3 run_predictor.py
 
       - name: Update GitHub Dashboard & History
+        if: always()
         run: |
           [ -f latest_day.json ] || echo "[]" > latest_day.json
           [ -f latest_month.json ] || echo "[]" > latest_month.json
