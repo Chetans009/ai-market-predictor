@@ -64,7 +64,7 @@ def save_history(rows):
 def evaluate_and_tune(rows):
     now_utc = datetime.utcnow()
     today_str = now_utc.strftime("%Y-%m-%d")
-    market_closed = now_utc.hour >= 10  # After 3:30 PM IST (10:00 UTC)
+    market_closed = now_utc.hour >= 10
     updated = False
     for r in rows:
         t_date = r.get("target_date", "")
@@ -81,7 +81,7 @@ def evaluate_and_tune(rows):
                         act_ret = ((eval_p - entry_p) / entry_p) * 100
                         win_t = 3.0 if r["horizon"] == "day" else 15.0
                         r["actual_price"], r["actual_return_pct"] = f"{eval_p:.2f}", f"{act_ret:.2f}"
-                        r["direction_hit"], r["status"] = ("WIN" if act_ret >= win_t else "LOSS"), "EVALUATED"
+                        r["direction_hit"], r["status"] = ("TRUE (WIN)" if act_ret >= win_t else "MISSED"), "EVALUATED"
                         updated = True
             except Exception:
                 pass
@@ -90,7 +90,7 @@ def evaluate_and_tune(rows):
         ev = [r for r in rows if r.get("status") == "EVALUATED"][-30:]
         if len(ev) >= 5:
             w = load_weights()
-            wr = sum(1 for r in ev if r["direction_hit"] == "WIN") / len(ev)
+            wr = sum(1 for r in ev if "TRUE" in r["direction_hit"]) / len(ev)
             if wr < 0.45:
                 w["min_vol_surge"] = round(min(w["min_vol_surge"] + 0.15, 2.5), 2)
             elif wr > 0.65:
@@ -104,12 +104,13 @@ def get_scorecard(rows):
     pend = [r for r in rows if r.get("status") == "PENDING"]
     if not ev:
         return f"Pending evaluation: **{len(pend)}** picks awaiting 3:45 PM IST market close."
-    wins = sum(1 for r in ev if r["direction_hit"] == "WIN")
-    summary = f"Evaluated: **{len(ev)}** | Win Rate: **{(wins/len(ev))*100:.1f}%** ({wins}/{len(ev)}) | Pending: **{len(pend)}**"
+    wins = sum(1 for r in ev if "TRUE" in r["direction_hit"])
+    summary = f"Evaluated: **{len(ev)}** | Came True: **{(wins/len(ev))*100:.1f}%** ({wins}/{len(ev)}) | Pending: **{len(pend)}**"
     with open(SCORECARD_FILE, "w", encoding="utf-8") as f:
-        f.write(f"# AI Market Predictor Scorecard\n\n{summary}\n\n| Date | Horizon | Symbol | Entry | Pred % | Actual | Actual % | Result |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
-        for r in reversed(ev[-40:]):
-            f.write(f"| {r['run_date']} | {r['horizon'].upper()} | {r['symbol']} | {r['entry_price']} | {r['pred_return_pct']}% | {r['actual_price']} | {r['actual_return_pct']}% | **{r['direction_hit']}** |\n")
+        f.write(f"# AI Market Predictor Scorecard\n\n{summary}\n\n| Date | Horizon | Symbol | Entry | Pred % | Actual/High | Actual % | Outcome |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
+        for r in reversed(ev[-50:]):
+            mark = "✅ TRUE" if "TRUE" in r["direction_hit"] else "❌ MISSED"
+            f.write(f"| {r['run_date']} | {r['horizon'].upper()} | {r['symbol']} | {r['entry_price']} | {r['pred_return_pct']}% | {r['actual_price']} | {r['actual_return_pct']}% | **{mark}** |\n")
     return summary
 
 def score_df(df, ticker, horizon, weights):
@@ -171,7 +172,4 @@ def get_ai_reason(stock):
 def main():
     weights, rows = load_weights(), evaluate_and_tune(load_history())
     summary = get_scorecard(rows)
-    universe = get_nifty500()
-    scored = []
-    for i in range(0, len(universe), 100):
-        batch = universe[i:i+100]
+    now_utc = datetime.utcnow()
