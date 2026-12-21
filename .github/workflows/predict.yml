@@ -42,13 +42,10 @@ jobs:
 
       - name: Verify Generated Files & Push to GitHub
         run: |
-          echo "=== Files in workspace ==="
-          ls -la
-          echo "=== Preview README.md ==="
-          cat README.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@https://github.com"
-          git add -f README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json
-          git status
-          git commit -m "Auto-update daily NSE AI predictions & scorecard"
+          for f in README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json; do
+            [ -f "$f" ] && git add -f "$f"
+          done
+          git diff --staged --quiet || git commit -m "Auto-update daily NSE AI predictions & scorecard"
           git push origin HEAD:main
