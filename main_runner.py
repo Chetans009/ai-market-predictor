@@ -143,17 +143,27 @@ def update_readme(latest_day, latest_month):
     for label, data in [("Daily Breakout Picks (Day Horizon)", latest_day), ("Monthly Swing Picks (Month Horizon)", latest_month)]:
         if not data:
             continue
+
+        # Support both new dict schema and legacy list schema
+        if isinstance(data, list):
+            updated_at = "Legacy Format (Run monthly scan to refresh)"
+            regime = "N/A"
+            picks = data
+        else:
+            updated_at = data.get("updated_at", "N/A")
+            regime = data.get("regime", "N/A")
+            picks = data.get("picks", [])
+
         lines.append(f"## {label}")
-        lines.append(f"**Updated:** {data.get('updated_at')} | **Regime:** `{data.get('regime')}`\n")
+        lines.append(f"**Updated:** {updated_at} | **Regime:** `{regime}`\n")
         lines.append("| Symbol | Price (₹) | Target (₹) | Est. Return | Conf | Vol Surge | RS (21D) | AI Catalyst |")
         lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |")
-        picks = data.get("picks", [])
         if picks:
             for p in picks:
                 lines.append(
-                    f"| **{p['symbol']}** | {p['price']} | {p['target_price']} | "
-                    f"+{p['pred_return_pct']}% | {p['confidence']}% | {p['vol_surge']}x | "
-                    f"{p['rs_21d']:+.1f}% | {p.get('reason', '-')} |"
+                    f"| **{p.get('symbol', '-')}** | {p.get('price', '-')} | {p.get('target_price', '-')} | "
+                    f"+{p.get('pred_return_pct', 0)}% | {p.get('confidence', '-')}% | {p.get('vol_surge', '-')}x | "
+                    f"{p.get('rs_21d', 0):+.1f}% | {p.get('reason', '-')} |"
                 )
         else:
             lines.append("| *No qualifying breakouts found* | - | - | - | - | - | - | - |")
