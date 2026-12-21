@@ -1,15 +1,7 @@
-import os
-import sys
-import csv
-import json
-import urllib.request
-import urllib.parse
+import os, csv, json, urllib.request, urllib.parse, warnings
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
-import warnings
-import numpy as np
-import pandas as pd
-import yfinance as yf
+import numpy as np, pandas as pd, yfinance as yf
 from sklearn.ensemble import GradientBoostingClassifier
 
 warnings.filterwarnings("ignore")
@@ -17,28 +9,9 @@ warnings.filterwarnings("ignore")
 HORIZON = os.environ.get("HORIZON", "day").lower()
 TOP_N = int(os.environ.get("TOP_N", "10"))
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
-
-HISTORY_FILE = "predictions_history.csv"
-SCORECARD_FILE = "SCORECARD.md"
-WEIGHTS_FILE = "model_weights.json"
-README_FILE = "README.md"
+HISTORY_FILE, SCORECARD_FILE, WEIGHTS_FILE, README_FILE = "predictions_history.csv", "SCORECARD.md", "model_weights.json", "README.md"
 LATEST_JSON = f"latest_{HORIZON}.json"
-
-CSV_HEADERS = [
-    "run_date", "horizon", "symbol", "entry_price", "pred_return_pct",
-    "target_price", "target_date", "vol_surge", "actual_price",
-    "actual_return_pct", "direction_hit", "status"
-]
-
-DEFAULT_WEIGHTS = {
-    "min_turnover_cr": 5.0,
-    "min_atr_pct": 0.015,
-    "min_vol_surge": 1.1,
-    "prob_weight": 0.65,
-    "vol_weight": 0.35,
-    "upside_multiplier": 1.0,
-    "min_confidence": 25
-}
+CSV_HEADERS = ["run_date", "horizon", "symbol", "entry_price", "pred_return_pct", "target_price", "target_date", "vol_surge", "actual_price", "actual_return_pct", "direction_hit", "status"]
 
 NSE_UNIVERSE = [
     "SUZLON.NS", "IREDA.NS", "RVNL.NS", "IRFC.NS", "MAZDOCK.NS", "COCHINSHIP.NS",
@@ -49,21 +22,18 @@ NSE_UNIVERSE = [
     "SJVN.NS", "HUDCO.NS", "NBCC.NS", "NCC.NS", "KALYANKJIL.NS", "TITAGARH.NS",
     "RELIANCE.NS", "INFY.NS", "SBIN.NS", "TMPV.NS", "ADANIENT.NS", "BAJFINANCE.NS",
     "TATAPOWER.NS", "TATASTEEL.NS", "VEDL.NS", "HINDZINC.NS", "NMDC.NS",
-    "BANKBARODA.NS", "PNB.NS", "CANBK.NS", "IDFCFIRSTB.NS", "FEDERALBNK.NS",
-    "DLF.NS", "LODHA.NS", "GODREJPROP.NS", "OBEROIRLTY.NS", "PRESTIGE.NS",
-    "INDHOTEL.NS", "IRCTC.NS", "CONCOR.NS", "TVSMOTOR.NS", "M&M.NS"
+    "BANKBARODA.NS", "PNB.NS", "CANBK.NS", "IDFCFIRSTB.NS", "FEDERALBNK.NS"
 ]
 
-
 def load_weights():
+    base = {"min_vol_surge": 1.1, "prob_weight": 0.65, "vol_weight": 0.35, "upside_multiplier": 1.0, "min_confidence": 25}
     if os.path.exists(WEIGHTS_FILE):
         try:
             with open(WEIGHTS_FILE, "r", encoding="utf-8") as f:
-                return {**DEFAULT_WEIGHTS, **json.load(f)}
+                base.update(json.load(f))
         except Exception:
             pass
-    return DEFAULT_WEIGHTS.copy()
-
+    return base
 
 def load_history():
     if not os.path.exists(HISTORY_FILE):
@@ -71,180 +41,122 @@ def load_history():
     with open(HISTORY_FILE, mode="r", newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
-
 def save_history(rows):
     with open(HISTORY_FILE, mode="w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=CSV_HEADERS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
+        w = csv.DictWriter(f, fieldnames=CSV_HEADERS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
 
-
-def auto_tune_weights(rows):
-    evaluated = [r for r in rows if r.get("status") == "EVALUATED"]
-    if len(evaluated) < 5:
-        return
-
-    recent = evaluated[-30:]
-    wins = [r for r in recent if r["direction_hit"] == "WIN"]
-    losses = [r for r in recent if r["direction_hit"] == "LOSS"]
-    win_rate = len(wins) / len(recent)
-
-    avg_pred = sum(float(r["pred_return_pct"]) for r in recent) / len(recent)
-    avg_actual = sum(float(r["actual_return_pct"]) for r in recent) / len(recent)
-
-    weights = load_weights()
-
-    if win_rate < 0.45:
-        weights["min_vol_surge"] = round(min(weights["min_vol_surge"] + 0.15, 2.5), 2)
-        weights["min_confidence"] = min(weights["min_confidence"] + 5, 70)
-    elif win_rate > 0.65:
-        weights["min_vol_surge"] = round(max(weights["min_vol_surge"] - 0.1, 1.1), 2)
-        weights["min_confidence"] = max(weights["min_confidence"] - 3, 25)
-
-    win_vol = sum(float(r.get("vol_surge") or 1.5) for r in wins) / max(len(wins), 1)
-    loss_vol = sum(float(r.get("vol_surge") or 1.5) for r in losses) / max(len(losses), 1)
-    if win_vol > loss_vol * 1.15:
-        weights["vol_weight"] = round(min(weights["vol_weight"] + 0.05, 0.60), 2)
-        weights["prob_weight"] = round(1.0 - weights["vol_weight"], 2)
-
-    if avg_pred > 0 and avg_actual > 0:
-        ratio = max(0.6, min(1.4, avg_actual / avg_pred))
-        weights["upside_multiplier"] = round(0.7 * weights["upside_multiplier"] + 0.3 * ratio, 2)
-
-    with open(WEIGHTS_FILE, "w", encoding="utf-8") as f:
-        json.dump(weights, f, indent=2)
-
-
-def evaluate_and_self_tune(rows):
+def evaluate_and_tune(rows):
     today_str = datetime.utcnow().strftime("%Y-%m-%d")
     updated = False
-
-    for row in rows:
-        if row.get("status") == "PENDING" and row.get("target_date", "") <= today_str:
-            ticker = f"{row['symbol']}.NS"
+    for r in rows:
+        if r.get("status") == "PENDING" and r.get("target_date", "") <= today_str:
             try:
-                hist = yf.Ticker(ticker).history(start=row["run_date"], period="2mo")
+                hist = yf.Ticker(f"{r['symbol']}.NS").history(start=r["run_date"], period="2mo")
                 if not hist.empty:
                     hist.index = hist.index.strftime("%Y-%m-%d")
-                    valid_dates = [d for d in hist.index if d >= row["target_date"]]
-                    if valid_dates:
-                        window = hist.loc[:valid_dates[0]]
-                        peak_price = float(window["High"].max())
-                        close_price = float(hist.loc[valid_dates[0]]["Close"])
-                        eval_price = max(peak_price, close_price)
-
-                        entry_price = float(row["entry_price"])
-                        actual_ret = ((eval_price - entry_price) / entry_price) * 100
-                        min_win_move = 3.0 if row["horizon"] == "day" else 15.0
-
-                        row["actual_price"] = f"{eval_price:.2f}"
-                        row["actual_return_pct"] = f"{actual_ret:.2f}"
-                        row["direction_hit"] = "WIN" if actual_ret >= min_win_move else "LOSS"
-                        row["status"] = "EVALUATED"
+                    valid = [d for d in hist.index if d >= r["target_date"]]
+                    if valid:
+                        eval_p = max(float(hist.loc[:valid[0]]["High"].max()), float(hist.loc[valid[0]]["Close"]))
+                        entry_p = float(r["entry_price"])
+                        act_ret = ((eval_p - entry_p) / entry_p) * 100
+                        win_t = 3.0 if r["horizon"] == "day" else 15.0
+                        r["actual_price"], r["actual_return_pct"] = f"{eval_p:.2f}", f"{act_ret:.2f}"
+                        r["direction_hit"], r["status"] = ("WIN" if act_ret >= win_t else "LOSS"), "EVALUATED"
                         updated = True
-            except Exception as e:
-                sys.stderr.write(f"Eval skip {ticker}: {e}\n")
-
+            except Exception:
+                pass
     if updated:
         save_history(rows)
-        auto_tune_weights(rows)
+        ev = [r for r in rows if r.get("status") == "EVALUATED"][-30:]
+        if len(ev) >= 5:
+            w = load_weights()
+            wr = sum(1 for r in ev if r["direction_hit"] == "WIN") / len(ev)
+            if wr < 0.45:
+                w["min_vol_surge"] = round(min(w["min_vol_surge"] + 0.15, 2.5), 2)
+            elif wr > 0.65:
+                w["min_vol_surge"] = round(max(w["min_vol_surge"] - 0.1, 1.1), 2)
+            with open(WEIGHTS_FILE, "w", encoding="utf-8") as f:
+                json.dump(w, f, indent=2)
     return rows
 
-
-def get_scorecard_summary(rows):
-    evaluated = [r for r in rows if r.get("status") == "EVALUATED"]
-    pending = [r for r in rows if r.get("status") == "PENDING"]
-    if not evaluated:
-        return f"Pending evaluation: **{len(pending)}** picks awaiting next market close."
-
-    wins = sum(1 for r in evaluated if r["direction_hit"] == "WIN")
-    win_rate = (wins / len(evaluated)) * 100
-    avg_pred = sum(float(r["pred_return_pct"]) for r in evaluated) / len(evaluated)
-    avg_actual = sum(float(r["actual_return_pct"]) for r in evaluated) / len(evaluated)
-
-    summary = (
-        f"Evaluated: **{len(evaluated)}** | Breakout Win Rate: **{win_rate:.1f}%** ({wins}/{len(evaluated)}) | "
-        f"Avg Pred: **{avg_pred:+.2f}%** vs Actual/Peak: **{avg_actual:+.2f}%** | Pending: **{len(pending)}**"
-    )
-
+def get_scorecard(rows):
+    ev = [r for r in rows if r.get("status") == "EVALUATED"]
+    pend = [r for r in rows if r.get("status") == "PENDING"]
+    if not ev:
+        return f"Pending evaluation: **{len(pend)}** picks awaiting next market close."
+    wins = sum(1 for r in ev if r["direction_hit"] == "WIN")
+    summary = f"Evaluated: **{len(ev)}** | Win Rate: **{(wins/len(ev))*100:.1f}%** ({wins}/{len(ev)}) | Pending: **{len(pend)}**"
     with open(SCORECARD_FILE, "w", encoding="utf-8") as f:
-        f.write("# AI Market Predictor — Live Self-Learning Scorecard\n\n")
-        f.write(f"{summary}\n\n")
-        if os.path.exists(WEIGHTS_FILE):
-            with open(WEIGHTS_FILE, "r", encoding="utf-8") as wf:
-                f.write(f"**Auto-Tuned Weights:** `{wf.read().strip()}`\n\n")
-        f.write("| Run Date | Horizon | Symbol | Entry (₹) | Pred % | Actual/Peak (₹) | Actual % | Result |\n")
-        f.write("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
-        for r in reversed(evaluated[-40:]):
-            f.write(
-                f"| {r['run_date']} | {r['horizon'].upper()} | {r['symbol']} | "
-                f"{r['entry_price']} | {r['pred_return_pct']}% | {r['actual_price']} | "
-                f"{r['actual_return_pct']}% | **{r['direction_hit']}** |\n"
-            )
+        f.write(f"# AI Market Predictor Scorecard\n\n{summary}\n\n| Date | Horizon | Symbol | Entry | Pred % | Actual | Actual % | Result |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
+        for r in reversed(ev[-40:]):
+            f.write(f"| {r['run_date']} | {r['horizon'].upper()} | {r['symbol']} | {r['entry_price']} | {r['pred_return_pct']}% | {r['actual_price']} | {r['actual_return_pct']}% | **{r['direction_hit']}** |\n")
     return summary
-
-
-def compute_features(df):
-    df = df.copy()
-    df["ret_1d"] = df["Close"].pct_change(1)
-    df["ret_5d"] = df["Close"].pct_change(5)
-    df["ret_21d"] = df["Close"].pct_change(21)
-
-    tr = np.maximum(
-        df["High"] - df["Low"],
-        np.maximum(
-            abs(df["High"] - df["Close"].shift(1)),
-            abs(df["Low"] - df["Close"].shift(1))
-        )
-    )
-    df["atr_pct"] = tr.rolling(14).mean() / df["Close"]
-    df["dist_high_60d"] = df["Close"] / df["High"].rolling(60).max() - 1
-    df["sma_20_ratio"] = df["Close"] / df["Close"].rolling(20).mean() - 1
-    df["sma_50_ratio"] = df["Close"] / df["Close"].rolling(50).mean() - 1
-
-    delta = df["Close"].diff()
-    gain = delta.clip(lower=0).rolling(14).mean()
-    loss = -delta.clip(upper=0).rolling(14).mean()
-    df["rsi_14"] = 100 - (100 / (1 + gain / (loss + 1e-9)))
-    df["vol_surge"] = df["Volume"] / (df["Volume"].rolling(20).mean() + 1)
-    return df
-
 
 def score_df(df, ticker, horizon, weights):
     try:
-        df = df.dropna(subset=["Close", "High", "Low", "Volume"])
+        df = df.dropna(subset=["Close", "High", "Low", "Volume"]).copy()
         if len(df) < 70:
             return None
-
         last_close = float(df["Close"].iloc[-1])
-        df = compute_features(df)
-        curr_vol_surge = float(df["vol_surge"].iloc[-1])
-        curr_atr_pct = float(df["atr_pct"].iloc[-1])
-
-        if horizon == "day":
-            forward_max = df["High"].shift(-1) / df["Close"] - 1
-            df["is_breakout"] = (forward_max >= 0.04).astype(int)
-            forward_days = 1
-        else:
-            forward_max = df["High"].iloc[::-1].rolling(21).max().iloc[::-1].shift(-1) / df["Close"] - 1
-            df["is_breakout"] = (forward_max >= 0.25).astype(int)
-            forward_days = 21
-
-        feature_cols = [
-            "ret_1d", "ret_5d", "ret_21d", "atr_pct",
-            "dist_high_60d", "sma_20_ratio", "sma_50_ratio", "rsi_14", "vol_surge"
-        ]
-
-        latest = df[feature_cols].iloc[-1:].dropna()
-        train_df = df.iloc[:-forward_days].dropna(subset=feature_cols + ["is_breakout"])
-
-        if latest.empty or len(train_df) < 45:
+        df["ret_1d"], df["ret_5d"], df["ret_21d"] = df["Close"].pct_change(1), df["Close"].pct_change(5), df["Close"].pct_change(21)
+        tr = np.maximum(df["High"] - df["Low"], np.maximum(abs(df["High"] - df["Close"].shift(1)), abs(df["Low"] - df["Close"].shift(1))))
+        df["atr_pct"] = tr.rolling(14).mean() / df["Close"]
+        df["sma_20_ratio"] = df["Close"] / df["Close"].rolling(20).mean() - 1
+        df["vol_surge"] = df["Volume"] / (df["Volume"].rolling(20).mean() + 1)
+        curr_vol, curr_atr = float(df["vol_surge"].iloc[-1]), float(df["atr_pct"].iloc[-1])
+        fwd = 1 if horizon == "day" else 21
+        df["target"] = ((df["High"].shift(-1) / df["Close"] - 1 >= 0.04) if horizon == "day" else (df["High"].iloc[::-1].rolling(21).max().iloc[::-1].shift(-1) / df["Close"] - 1 >= 0.25)).astype(int)
+        cols = ["ret_1d", "ret_5d", "ret_21d", "atr_pct", "sma_20_ratio", "vol_surge"]
+        latest, train = df[cols].iloc[-1:].dropna(), df.iloc[:-fwd].dropna(subset=cols + ["target"])
+        if latest.empty or len(train) < 45:
             return None
-
-        if train_df["is_breakout"].sum() >= 3:
-            clf = GradientBoostingClassifier(
-                n_estimators=60, max_depth=3, learning_rate=0.05, random_state=42
-            )
-            clf.fit(train_df[feature_cols], train_df["is_breakout"])
-            breakout_prob = float(clf.predict_proba(latest)[0][1])
+        if train["target"].sum() >= 3:
+            clf = GradientBoostingClassifier(n_estimators=50, max_depth=3, learning_rate=0.05, random_state=42).fit(train[cols], train["target"])
+            prob = float(clf.predict_proba(latest)[0][1])
         else:
+            prob = float(np.clip(curr_atr * 10 + (curr_vol - 1) * 0.2, 0.15, 0.85))
+        conf = int(np.clip(prob * 100, 15, 96))
+        score = weights["prob_weight"] * prob + weights["vol_weight"] * min(curr_vol / 4.0, 1.0)
+        upside = (0.055 + curr_atr * 1.1) if horizon == "day" else (0.35 + curr_atr * 3.5)
+        est_ret = round(upside * (0.6 + prob) * weights["upside_multiplier"] * 100, 2)
+        return {"symbol": ticker.replace(".NS", ""), "price": round(last_close, 2), "pred_return_pct": est_ret, "target_price": round(last_close * (1 + est_ret / 100), 2), "confidence": conf, "vol_surge": round(curr_vol, 2), "score": round(score, 4)}
+    except Exception:
+        return None
+
+def get_ai_reason(stock):
+    headlines = "Market momentum"
+    try:
+        q = urllib.parse.quote(f"{stock['symbol']} NSE stock news")
+        req = urllib.request.Request(f"https://google.com{q}&hl=en-IN&gl=IN&ceid=IN:en", headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            titles = [i.find("title").text for i in ET.fromstring(resp.read()).findall(".//item")[:2] if i.find("title") is not None]
+            if titles:
+                headlines = " | ".join(titles)
+    except Exception:
+        pass
+    if not GROQ_KEY:
+        return "High-beta volume breakout"
+    try:
+        payload = json.dumps({"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": f"Indian stock analyst: 1 crisp sentence (max 12 words) on {stock['symbol']} (NSE), est +{stock['pred_return_pct']}%, vol {stock['vol_surge']}x. News: {headlines}"}], "temperature": 0.3, "max_tokens": 45}).encode("utf-8")
+        req = urllib.request.Request("https://groq.com", data=payload, headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8"))["choices"][0]["message"]["content"].strip().replace("\n", " ").replace("|", "-")
+    except Exception:
+        return "High-beta volume breakout"
+
+def main():
+    weights, rows = load_weights(), evaluate_and_tune(load_history())
+    summary = get_scorecard(rows)
+    raw = yf.download(NSE_UNIVERSE, period="1y", interval="1d", group_by="ticker", progress=False, threads=True)
+    scored = [res for t in NSE_UNIVERSE if raw is not None and not raw.empty and t in set(raw.columns.get_level_values(0)) and (res := score_df(raw[t], t, HORIZON, weights))]
+    top_picks = sorted(scored, key=lambda x: x["score"], reverse=True)[:TOP_N]
+    today_str, now_str = datetime.utcnow().strftime("%Y-%m-%d"), datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+    t_date = (datetime.utcnow() + timedelta(days=(1 if HORIZON == "day" else 30))).strftime("%Y-%m-%d")
+    existing = {(r["run_date"], r["horizon"], r["symbol"]) for r in rows}
+
+    for idx, s in enumerate(top_picks, 1):
+        s["reason"] = get_ai_reason(s)
+        print(f"{idx}. {s['symbol']} | CMP: {s['price']} | Target: {s['target_price']} (+{s['pred_return_pct']}%) | {s['reason']}")
+        if (today_str, HORIZON, s["symbol"]) not in existing:
