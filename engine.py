@@ -12,7 +12,7 @@ from sklearn.ensemble import GradientBoostingClassifier
 
 warnings.filterwarnings("ignore")
 
-# Official NSE daily equity list (auto-updates IPOs & drops delisted stocks daily)
+# Official NSE daily equity list & Nifty 500 fallback (auto-updates IPOs & drops delisted stocks daily)
 NSE_EQUITY_CSV = "https://nseindia.com"
 NIFTY500_CSV = "https://niftyindices.com"
 WEIGHTS_FILE = "model_weights.json"
@@ -51,7 +51,6 @@ def get_daily_nse_universe() -> list[str]:
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
         "Accept": "text/csv,application/xhtml+xml"
     }
-    # Try full NSE active equity master first, fallback to Nifty 500
     for url, col in [(NSE_EQUITY_CSV, "SYMBOL"), (NIFTY500_CSV, "Symbol")]:
         try:
             req = urllib.request.Request(url, headers=headers)
@@ -103,7 +102,7 @@ def score_stock(ticker: str, horizon: str, weights: dict) -> dict | None:
         last_close = float(df["Close"].iloc[-1])
         avg_turnover_cr = float((df["Close"] * df["Volume"]).tail(20).mean()) / 1e7
 
-        # Dynamic liquidity filter (auto-scales to avoid penny/illiquid traps)
+        # Dynamic liquidity filter (avoids penny/illiquid traps)
         if last_close < 25 or avg_turnover_cr < weights["min_turnover_cr"]:
             return None
 
