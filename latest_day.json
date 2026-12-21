@@ -1,18 +1,6 @@
 {
-  "updated_at": "2026-12-21 18:58 IST",
+  "updated_at": "2026-12-22 02:52 IST",
   "horizon": "day",
-  "regime": "DEFENSIVE (Nifty 25,563, -0.85% vs 20-DMA)",
-  "picks": [
-    {
-      "symbol": "ADANIENT",
-      "price": 2265.8,
-      "pred_return_pct": 5.99,
-      "target_price": 2401.52,
-      "confidence": 30,
-      "vol_surge": 13.94,
-      "rs_21d": -16.4,
-      "score": 0.5468,
-      "reason": "RS vs Nifty: -16.4% | Vol Surge: 13.94x"
-    }
-  ]
+  "regime": "DEFENSIVE (Nifty 25,729, -0.25% vs 20-DMA)",
+  "picks": []
 }

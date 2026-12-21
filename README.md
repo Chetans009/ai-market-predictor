@@ -2,11 +2,11 @@
 Automated machine-learning breakout scanner & self-tuning scorecard for Indian equities.
 
 ## Daily Breakout Picks (Day Horizon)
-**Updated:** 2026-12-21 18:58 IST | **Regime:** `DEFENSIVE (Nifty 25,563, -0.85% vs 20-DMA)`
+**Updated:** 2026-12-22 02:52 IST | **Regime:** `DEFENSIVE (Nifty 25,729, -0.25% vs 20-DMA)`
 
 | Symbol | Price (₹) | Target (₹) | Est. Return | Conf | Vol Surge | RS (21D) | AI Catalyst |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **ADANIENT** | 2265.8 | 2401.52 | +5.99% | 30% | 13.94x | -16.4% | RS vs Nifty: -16.4% | Vol Surge: 13.94x |
+| *No qualifying breakouts found* | - | - | - | - | - | - | - |
 
 ## Monthly Swing Picks (Month Horizon)
 **Updated:** Legacy Format (Run monthly scan to refresh) | **Regime:** `N/A`
