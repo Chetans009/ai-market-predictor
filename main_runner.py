@@ -131,7 +131,6 @@ def evaluate_and_tune():
             today_date = dt.date.fromisoformat(today_str)
             days_elapsed = (today_date - pred_date).days
 
-            # Day trades grade on/after prediction date; month trades grade after 28 calendar days
             if horizon == "month" and days_elapsed < 28:
                 continue
 
@@ -171,7 +170,6 @@ def evaluate_and_tune():
 
     save_history(rows)
 
-    # Self-tune model weights based on graded win rate
     graded = [r for r in rows if r.get("status") in ("TRUE (WIN)", "MISSED")]
     if len(graded) >= 5:
         wins = sum(1 for r in graded if r.get("status") == "TRUE (WIN)")
@@ -296,3 +294,9 @@ def run_scan_for_horizon(horizon, symbols, raw_data, weights, nifty_df, regime_l
             return None
 
     with ThreadPoolExecutor(max_workers=12) as pool:
+        futures = [pool.submit(worker, s) for s in symbols]
+        for fut in as_completed(futures):
+            res = fut.result()
+            if res:
+                scored.append(res)
+
