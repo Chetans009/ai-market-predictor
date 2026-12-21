@@ -2,26 +2,15 @@ import os
 import sys
 from main_runner import run
 
-
-def main():
-    args = sys.argv[1:]
-
-    if "--mode" in args:
-        idx = args.index("--mode")
-        if idx + 1 < len(args):
-            os.environ["RUN_MODE"] = args[idx + 1]
-    elif "grade" in args:
+if __name__ == "__main__":
+    arg = sys.argv[1].lower() if len(sys.argv) > 1 else "both"
+    if arg == "grade":
         os.environ["RUN_MODE"] = "grade"
+    else:
+        os.environ["RUN_MODE"] = "scan"
+        os.environ["HORIZON"] = arg
 
-    if "--horizon" in args:
-        idx = args.index("--horizon")
-        if idx + 1 < len(args):
-            os.environ["HORIZON"] = args[idx + 1]
-    elif "month" in args:
-        os.environ["HORIZON"] = "month"
+    if len(sys.argv) > 2 and sys.argv[2].isdigit():
+        os.environ["TOP_N"] = sys.argv[2]
 
     run()
-
-
-if __name__ == "__main__":
-    main()
