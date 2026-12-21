@@ -2,22 +2,27 @@ import os
 import sys
 import csv
 import json
-import subprocess
 import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
+import warnings
+import numpy as np
+import pandas as pd
 import yfinance as yf
+from sklearn.ensemble import GradientBoostingClassifier
 
-horizon = os.environ.get("HORIZON", "day").lower()
-top_n = os.environ.get("TOP_N", "10")
-groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+warnings.filterwarnings("ignore")
+
+HORIZON = os.environ.get("HORIZON", "day").lower()
+TOP_N = int(os.environ.get("TOP_N", "10"))
+GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 
 HISTORY_FILE = "predictions_history.csv"
 SCORECARD_FILE = "SCORECARD.md"
 WEIGHTS_FILE = "model_weights.json"
 README_FILE = "README.md"
-LATEST_JSON = f"latest_{horizon}.json"
+LATEST_JSON = f"latest_{HORIZON}.json"
 
 CSV_HEADERS = [
     "run_date", "horizon", "symbol", "entry_price", "pred_return_pct",
@@ -25,17 +30,54 @@ CSV_HEADERS = [
     "actual_return_pct", "direction_hit", "status"
 ]
 
+DEFAULT_WEIGHTS = {
+    "min_turnover_cr": 5.0,
+    "min_atr_pct": 0.015,
+    "min_vol_surge": 1.1,
+    "prob_weight": 0.65,
+    "vol_weight": 0.35,
+    "upside_multiplier": 1.0,
+    "min_confidence": 25
+}
+
+NSE_UNIVERSE = [
+    "SUZLON.NS", "IREDA.NS", "RVNL.NS", "IRFC.NS", "MAZDOCK.NS", "COCHINSHIP.NS",
+    "BSE.NS", "CDSL.NS", "ANGELONE.NS", "KAYNES.NS", "DIXON.NS", "TRENT.NS",
+    "ETERNAL.NS", "PAYTM.NS", "POLICYBZR.NS", "HAL.NS", "BEL.NS", "BHEL.NS",
+    "KPITTECH.NS", "PERSISTENT.NS", "COFORGE.NS", "POLYCAB.NS", "KEI.NS",
+    "TATAELXSI.NS", "JIOFIN.NS", "ADANIPOWER.NS", "ADANIGREEN.NS", "NHPC.NS",
+    "SJVN.NS", "HUDCO.NS", "NBCC.NS", "NCC.NS", "KALYANKJIL.NS", "TITAGARH.NS",
+    "RELIANCE.NS", "INFY.NS", "SBIN.NS", "TMPV.NS", "ADANIENT.NS", "BAJFINANCE.NS",
+    "TATAPOWER.NS", "TATASTEEL.NS", "VEDL.NS", "HINDZINC.NS", "NMDC.NS",
+    "BANKBARODA.NS", "PNB.NS", "CANBK.NS", "IDFCFIRSTB.NS", "FEDERALBNK.NS",
+    "DLF.NS", "LODHA.NS", "GODREJPROP.NS", "OBEROIRLTY.NS", "PRESTIGE.NS",
+    "INDHOTEL.NS", "IRCTC.NS", "CONCOR.NS", "TVSMOTOR.NS", "M&M.NS"
+]
+
+
+def load_weights():
+    if os.path.exists(WEIGHTS_FILE):
+        try:
+            with open(WEIGHTS_FILE, "r", encoding="utf-8") as f:
+                return {**DEFAULT_WEIGHTS, **json.load(f)}
+        except Exception:
+            pass
+    return DEFAULT_WEIGHTS.copy()
+
+
 def load_history():
     if not os.path.exists(HISTORY_FILE):
         return []
     with open(HISTORY_FILE, mode="r", newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
+
 def save_history(rows):
     with open(HISTORY_FILE, mode="w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_HEADERS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
 
 def auto_tune_weights(rows):
     evaluated = [r for r in rows if r.get("status") == "EVALUATED"]
@@ -50,21 +92,7 @@ def auto_tune_weights(rows):
     avg_pred = sum(float(r["pred_return_pct"]) for r in recent) / len(recent)
     avg_actual = sum(float(r["actual_return_pct"]) for r in recent) / len(recent)
 
-    weights = {
-        "min_turnover_cr": 5.0,
-        "min_atr_pct": 0.015,
-        "min_vol_surge": 1.1,
-        "prob_weight": 0.65,
-        "vol_weight": 0.35,
-        "upside_multiplier": 1.0,
-        "min_confidence": 25
-    }
-    if os.path.exists(WEIGHTS_FILE):
-        try:
-            with open(WEIGHTS_FILE, "r", encoding="utf-8") as f:
-                weights.update(json.load(f))
-        except Exception:
-            pass
+    weights = load_weights()
 
     if win_rate < 0.45:
         weights["min_vol_surge"] = round(min(weights["min_vol_surge"] + 0.15, 2.5), 2)
@@ -85,6 +113,7 @@ def auto_tune_weights(rows):
 
     with open(WEIGHTS_FILE, "w", encoding="utf-8") as f:
         json.dump(weights, f, indent=2)
+
 
 def evaluate_and_self_tune(rows):
     today_str = datetime.utcnow().strftime("%Y-%m-%d")
@@ -121,6 +150,7 @@ def evaluate_and_self_tune(rows):
         auto_tune_weights(rows)
     return rows
 
+
 def get_scorecard_summary(rows):
     evaluated = [r for r in rows if r.get("status") == "EVALUATED"]
     pending = [r for r in rows if r.get("status") == "PENDING"]
@@ -153,81 +183,68 @@ def get_scorecard_summary(rows):
             )
     return summary
 
-def get_free_news(symbol):
-    try:
-        q = urllib.parse.quote(f"{symbol} NSE stock news")
-        url = f"https://google.com{q}&hl=en-IN&gl=IN&ceid=IN:en"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            xml_data = resp.read()
-        root = ET.fromstring(xml_data)
-        titles = [item.find("title").text for item in root.findall(".//item")[:3] if item.find("title") is not None]
-        return " | ".join(titles) if titles else "No recent headlines."
-    except Exception:
-        return "No recent headlines."
 
-def get_cloud_ai_reason(stock, headlines):
-    if not groq_key:
-        return "High-beta volume breakout"
-    try:
-        payload = json.dumps({
-            "model": "llama-3.1-8b-instant",
-            "messages": [
-                {
-                    "role": "user",
-                    "content": (
-                        f"Indian equity analyst: Summarize catalyst for {stock['symbol']} (NSE) in 1 crisp sentence (max 12 words). "
-                        f"Est {horizon} move: +{stock['pred_return_pct']}%, Vol: {stock.get('vol_surge', 1)}x. News: {headlines}"
-                    ),
-                }
-            ],
-            "temperature": 0.3,
-            "max_tokens": 50,
-        }).encode("utf-8")
+def compute_features(df):
+    df = df.copy()
+    df["ret_1d"] = df["Close"].pct_change(1)
+    df["ret_5d"] = df["Close"].pct_change(5)
+    df["ret_21d"] = df["Close"].pct_change(21)
 
-        req = urllib.request.Request(
-            "https://groq.com",
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {groq_key}",
-                "Content-Type": "application/json",
-                "User-Agent": "Mozilla/5.0"
-            },
-            method="POST"
+    tr = np.maximum(
+        df["High"] - df["Low"],
+        np.maximum(
+            abs(df["High"] - df["Close"].shift(1)),
+            abs(df["Low"] - df["Close"].shift(1))
         )
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        return data["choices"][0]["message"]["content"].strip().replace("\n", " ").replace("|", "-")
-    except Exception:
-        return "High-beta volume breakout"
+    )
+    df["atr_pct"] = tr.rolling(14).mean() / df["Close"]
+    df["dist_high_60d"] = df["Close"] / df["High"].rolling(60).max() - 1
+    df["sma_20_ratio"] = df["Close"] / df["Close"].rolling(20).mean() - 1
+    df["sma_50_ratio"] = df["Close"] / df["Close"].rolling(50).mean() - 1
 
-def build_readme(scorecard_summary, updated_at):
-    lines = [
-        "# NSE AI Market Predictor (Automated Daily Dashboard)",
-        f"*Last updated automatically on **{updated_at} UTC** (Runs Mon–Fri at 8:30 AM IST)*\n",
-        "## 1. Self-Learning Effectiveness Scorecard",
-        f"{scorecard_summary}\n",
-        "*(View full historical log in [`predictions_history.csv`](predictions_history.csv) and [`SCORECARD.md`](SCORECARD.md))*\n",
-    ]
+    delta = df["Close"].diff()
+    gain = delta.clip(lower=0).rolling(14).mean()
+    loss = -delta.clip(upper=0).rolling(14).mean()
+    df["rsi_14"] = 100 - (100 / (1 + gain / (loss + 1e-9)))
+    df["vol_surge"] = df["Volume"] / (df["Volume"].rolling(20).mean() + 1)
+    return df
 
-    for h_key, title in [
-        ("day", "2. Top 10 Short-Term Breakout Picks (Day / Swing Range)"),
-        ("month", "3. Top 10 Positional Momentum Picks (Month / 21-Day Range)")
-    ]:
-        lines.append(f"## {title}")
-        fname = f"latest_{h_key}.json"
-        if os.path.exists(fname):
-            with open(fname, "r", encoding="utf-8") as f:
-                items = json.load(f)
-            if items:
-                lines.append("| Rank | Symbol | CMP (₹) | Est. Move | Target (₹) | Vol Surge | Confidence | AI Catalyst |")
-                lines.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
-                for i, s in enumerate(items, 1):
-                    lines.append(
-                        f"| {i} | **{s['symbol']}** | ₹{s['price']} | **+{s['pred_return_pct']}%** | "
-                        f"₹{s['target_price']} | {s.get('vol_surge', 1.0)}x | {s['confidence']}% | {s.get('reason', '')} |"
-                    )
-                lines.append("")
-            else:
-                lines.append("*No NSE stocks returned for this window.*\n")
+
+def score_df(df, ticker, horizon, weights):
+    try:
+        df = df.dropna(subset=["Close", "High", "Low", "Volume"])
+        if len(df) < 70:
+            return None
+
+        last_close = float(df["Close"].iloc[-1])
+        df = compute_features(df)
+        curr_vol_surge = float(df["vol_surge"].iloc[-1])
+        curr_atr_pct = float(df["atr_pct"].iloc[-1])
+
+        if horizon == "day":
+            forward_max = df["High"].shift(-1) / df["Close"] - 1
+            df["is_breakout"] = (forward_max >= 0.04).astype(int)
+            forward_days = 1
+        else:
+            forward_max = df["High"].iloc[::-1].rolling(21).max().iloc[::-1].shift(-1) / df["Close"] - 1
+            df["is_breakout"] = (forward_max >= 0.25).astype(int)
+            forward_days = 21
+
+        feature_cols = [
+            "ret_1d", "ret_5d", "ret_21d", "atr_pct",
+            "dist_high_60d", "sma_20_ratio", "sma_50_ratio", "rsi_14", "vol_surge"
+        ]
+
+        latest = df[feature_cols].iloc[-1:].dropna()
+        train_df = df.iloc[:-forward_days].dropna(subset=feature_cols + ["is_breakout"])
+
+        if latest.empty or len(train_df) < 45:
+            return None
+
+        if train_df["is_breakout"].sum() >= 3:
+            clf = GradientBoostingClassifier(
+                n_estimators=60, max_depth=3, learning_rate=0.05, random_state=42
+            )
+            clf.fit(train_df[feature_cols], train_df["is_breakout"])
+            breakout_prob = float(clf.predict_proba(latest)[0][1])
         else:
