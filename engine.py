@@ -21,7 +21,6 @@ DEFAULT_WEIGHTS = {
     "min_confidence": 25
 }
 
-# Curated 60 high-beta & liquid NSE movers (batch-downloads cleanly in 1 request without Yahoo IP blocks)
 NSE_UNIVERSE = [
     "SUZLON.NS", "IREDA.NS", "RVNL.NS", "IRFC.NS", "MAZDOCK.NS", "COCHINSHIP.NS",
     "BSE.NS", "CDSL.NS", "ANGELONE.NS", "KAYNES.NS", "DIXON.NS", "TRENT.NS",
@@ -140,7 +139,6 @@ def main():
     forward_days = 1 if horizon == "day" else 21
     weights = load_weights()
 
-    # Single batch HTTP request prevents Yahoo Finance from blocking GitHub Actions IPs
     raw = yf.download(
         NSE_UNIVERSE, period="1y", interval="1d", group_by="ticker", progress=False, threads=True
     )
