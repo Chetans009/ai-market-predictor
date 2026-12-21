@@ -3,7 +3,11 @@ name: Cloud AI Stock Predictor (NSE)
 on:
   workflow_dispatch:
   schedule:
+    # Runs automatically Monday-Friday at 03:00 UTC (08:30 AM IST)
     - cron: "0 3 * * 1-5"
+
+permissions:
+  contents: write
 
 jobs:
   predict:
@@ -34,10 +38,10 @@ jobs:
           TOP_N: "10"
         run: python3 run_predictor.py
 
-      - name: Save Prediction History & Scorecard
+      - name: Update GitHub Dashboard & History
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
-          git add predictions_history.csv SCORECARD.md || true
-          git diff --staged --quiet || git commit -m "Update predictions history & scorecard"
+          git add README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json || true
+          git diff --staged --quiet || git commit -m "Auto-update daily NSE AI predictions & scorecard"
           git push
