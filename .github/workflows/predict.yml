@@ -15,7 +15,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
 
       - name: Setup Python
@@ -27,7 +27,6 @@ jobs:
         run: pip install --upgrade yfinance pandas numpy scikit-learn
 
       - name: Run Top 10 Day-Range Prediction
-        continue-on-error: true
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "day"
@@ -35,21 +34,21 @@ jobs:
         run: python3 run_predictor.py
 
       - name: Run Top 10 Month-Range Prediction
-        continue-on-error: true
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           HORIZON: "month"
           TOP_N: "10"
         run: python3 run_predictor.py
 
-      - name: Update GitHub Dashboard & History
-        if: always()
+      - name: Verify Generated Files & Push to GitHub
         run: |
-          [ -f latest_day.json ] || echo "[]" > latest_day.json
-          [ -f latest_month.json ] || echo "[]" > latest_month.json
+          echo "=== Files in workspace ==="
+          ls -la
+          echo "=== Preview README.md ==="
+          cat README.md
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json 2>/dev/null || true
-          git diff --staged --quiet || git commit -m "Auto-update daily NSE AI predictions & scorecard"
-          git pull --rebase origin "${{ github.ref_name }}"
-          git push origin "HEAD:${{ github.ref_name }}"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git add -f README.md predictions_history.csv SCORECARD.md model_weights.json latest_day.json latest_month.json
+          git status
+          git commit -m "Auto-update daily NSE AI predictions & scorecard"
+          git push origin HEAD:main
