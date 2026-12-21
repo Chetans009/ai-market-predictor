@@ -51,13 +51,13 @@ def auto_tune_weights(rows: list[dict]):
     avg_actual = sum(float(r["actual_return_pct"]) for r in recent) / len(recent)
 
     weights = {
-        "min_turnover_cr": 10.0,
-        "min_atr_pct": 0.022,
-        "min_vol_surge": 1.3,
+        "min_turnover_cr": 5.0,
+        "min_atr_pct": 0.015,
+        "min_vol_surge": 1.1,
         "prob_weight": 0.65,
         "vol_weight": 0.35,
         "upside_multiplier": 1.0,
-        "min_confidence": 40
+        "min_confidence": 25
     }
     if os.path.exists(WEIGHTS_FILE):
         try:
@@ -71,7 +71,7 @@ def auto_tune_weights(rows: list[dict]):
         weights["min_confidence"] = min(weights["min_confidence"] + 5, 70)
     elif win_rate > 0.65:
         weights["min_vol_surge"] = round(max(weights["min_vol_surge"] - 0.1, 1.1), 2)
-        weights["min_confidence"] = max(weights["min_confidence"] - 3, 35)
+        weights["min_confidence"] = max(weights["min_confidence"] - 3, 25)
 
     win_vol = sum(float(r.get("vol_surge") or 1.5) for r in wins) / max(len(wins), 1)
     loss_vol = sum(float(r.get("vol_surge") or 1.5) for r in losses) / max(len(losses), 1)
@@ -125,7 +125,7 @@ def get_scorecard_summary(rows: list[dict]) -> str:
     evaluated = [r for r in rows if r.get("status") == "EVALUATED"]
     pending = [r for r in rows if r.get("status") == "PENDING"]
     if not evaluated:
-        return f"Pending evaluation: {len(pending)} picks awaiting next market close."
+        return f"Pending evaluation: **{len(pending)}** picks awaiting next market close."
 
     wins = sum(1 for r in evaluated if r["direction_hit"] == "WIN")
     win_rate = (wins / len(evaluated)) * 100
