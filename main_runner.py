@@ -1,10 +1,10 @@
 import os
-from engine import get_nifty500, get_nifty_context, score_df, get_ai_reason
+from engine import get_ai_reason, get_nifty500, get_nifty_context, score_df
 
-def execute_scan(horizon_arg):
-    for h in (["day", "month"] if horizon_arg == "both" else [horizon_arg]):
-        print(f"Scanning {h} horizon...", flush=True)
-        # score stocks and write latest_{h}.json
+def scan_horizons(horizon_setting):
+    for h in (["day", "month"] if horizon_setting == "both" else [horizon_setting]):
+        print(f"Scanning {h}...", flush=True)
+
 
 if __name__ == "__main__":
     run()
