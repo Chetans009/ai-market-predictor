@@ -25,19 +25,19 @@ CSV_HEADERS = [
     "actual_return_pct", "direction_hit", "status"
 ]
 
-def load_history() -> list[dict]:
+def load_history():
     if not os.path.exists(HISTORY_FILE):
         return []
     with open(HISTORY_FILE, mode="r", newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
-def save_history(rows: list[dict]):
+def save_history(rows):
     with open(HISTORY_FILE, mode="w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_HEADERS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
 
-def auto_tune_weights(rows: list[dict]):
+def auto_tune_weights(rows):
     evaluated = [r for r in rows if r.get("status") == "EVALUATED"]
     if len(evaluated) < 5:
         return
@@ -86,7 +86,7 @@ def auto_tune_weights(rows: list[dict]):
     with open(WEIGHTS_FILE, "w", encoding="utf-8") as f:
         json.dump(weights, f, indent=2)
 
-def evaluate_and_self_tune(rows: list[dict]) -> list[dict]:
+def evaluate_and_self_tune(rows):
     today_str = datetime.utcnow().strftime("%Y-%m-%d")
     updated = False
 
@@ -121,7 +121,7 @@ def evaluate_and_self_tune(rows: list[dict]) -> list[dict]:
         auto_tune_weights(rows)
     return rows
 
-def get_scorecard_summary(rows: list[dict]) -> str:
+def get_scorecard_summary(rows):
     evaluated = [r for r in rows if r.get("status") == "EVALUATED"]
     pending = [r for r in rows if r.get("status") == "PENDING"]
     if not evaluated:
@@ -153,7 +153,7 @@ def get_scorecard_summary(rows: list[dict]) -> str:
             )
     return summary
 
-def get_free_news(symbol: str) -> str:
+def get_free_news(symbol):
     try:
         q = urllib.parse.quote(f"{symbol} NSE stock news")
         url = f"https://google.com{q}&hl=en-IN&gl=IN&ceid=IN:en"
@@ -166,7 +166,7 @@ def get_free_news(symbol: str) -> str:
     except Exception:
         return "No recent headlines."
 
-def get_cloud_ai_reason(stock: dict, headlines: str) -> str:
+def get_cloud_ai_reason(stock, headlines):
     if not groq_key:
         return "High-beta volume breakout"
     try:
@@ -201,7 +201,7 @@ def get_cloud_ai_reason(stock: dict, headlines: str) -> str:
     except Exception:
         return "High-beta volume breakout"
 
-def build_readme(scorecard_summary: str, updated_at: str):
+def build_readme(scorecard_summary, updated_at):
     lines = [
         "# NSE AI Market Predictor (Automated Daily Dashboard)",
         f"*Last updated automatically on **{updated_at} UTC** (Runs Mon–Fri at 8:30 AM IST)*\n",
@@ -227,3 +227,7 @@ def build_readme(scorecard_summary: str, updated_at: str):
                         f"| {i} | **{s['symbol']}** | ₹{s['price']} | **+{s['pred_return_pct']}%** | "
                         f"₹{s['target_price']} | {s.get('vol_surge', 1.0)}x | {s['confidence']}% | {s.get('reason', '')} |"
                     )
+                lines.append("")
+            else:
+                lines.append("*No NSE stocks returned for this window.*\n")
+        else:
