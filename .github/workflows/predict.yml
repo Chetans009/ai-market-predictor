@@ -33,3 +33,11 @@ jobs:
           HORIZON: "month"
           TOP_N: "10"
         run: python3 run_predictor.py
+
+      - name: Save Prediction History & Scorecard
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add predictions_history.csv SCORECARD.md || true
+          git diff --staged --quiet || git commit -m "Update predictions history & scorecard"
+          git push
