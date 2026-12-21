@@ -44,7 +44,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
 
       - name: Install dependencies
         run: |
@@ -68,7 +67,7 @@ jobs:
 
       - name: Commit and push updated results
         run: |
-          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.email "41898282+github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
           git pull --rebase origin main || true
           git add README.md SCORECARD.md latest_day.json latest_month.json predictions_history.csv model_weights.json 2>/dev/null || true
