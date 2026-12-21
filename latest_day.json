@@ -1,102 +1,18 @@
-[
-  {
-    "symbol": "ADANIENT",
-    "price": 2265.8,
-    "pred_return_pct": 9.73,
-    "target_price": 2486.26,
-    "confidence": 50,
-    "vol_surge": 13.94,
-    "score": 0.6753,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "HAL",
-    "price": 5762.5,
-    "pred_return_pct": 6.37,
-    "target_price": 6129.57,
-    "confidence": 16,
-    "vol_surge": 3.3,
-    "score": 0.3968,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "IREDA",
-    "price": 112.93,
-    "pred_return_pct": 9.65,
-    "target_price": 123.83,
-    "confidence": 47,
-    "vol_surge": 0.72,
-    "score": 0.3688,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "KALYANKJIL",
-    "price": 684.35,
-    "pred_return_pct": 7.92,
-    "target_price": 738.55,
-    "confidence": 19,
-    "vol_surge": 1.36,
-    "score": 0.2424,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "BSE",
-    "price": 4288.0,
-    "pred_return_pct": 7.26,
-    "target_price": 4599.31,
-    "confidence": 21,
-    "vol_surge": 1.1,
-    "score": 0.2365,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "NCC",
-    "price": 114.59,
-    "pred_return_pct": 6.8,
-    "target_price": 122.38,
-    "confidence": 21,
-    "vol_surge": 0.84,
-    "score": 0.2144,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "MAZDOCK",
-    "price": 1904.0,
-    "pred_return_pct": 5.66,
-    "target_price": 2011.77,
-    "confidence": 15,
-    "vol_surge": 1.95,
-    "score": 0.1998,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "ADANIPOWER",
-    "price": 186.83,
-    "pred_return_pct": 7.12,
-    "target_price": 200.13,
-    "confidence": 21,
-    "vol_surge": 0.64,
-    "score": 0.1968,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "SUZLON",
-    "price": 31.98,
-    "pred_return_pct": 5.62,
-    "target_price": 33.78,
-    "confidence": 15,
-    "vol_surge": 1.87,
-    "score": 0.1961,
-    "reason": "High-beta volume breakout"
-  },
-  {
-    "symbol": "ETERNAL",
-    "price": 401.4,
-    "pred_return_pct": 5.93,
-    "target_price": 425.2,
-    "confidence": 15,
-    "vol_surge": 1.23,
-    "score": 0.1949,
-    "reason": "High-beta volume breakout"
-  }
-]
+{
+  "updated_at": "2026-12-21 18:58 IST",
+  "horizon": "day",
+  "regime": "DEFENSIVE (Nifty 25,563, -0.85% vs 20-DMA)",
+  "picks": [
+    {
+      "symbol": "ADANIENT",
+      "price": 2265.8,
+      "pred_return_pct": 5.99,
+      "target_price": 2401.52,
+      "confidence": 30,
+      "vol_surge": 13.94,
+      "rs_21d": -16.4,
+      "score": 0.5468,
+      "reason": "RS vs Nifty: -16.4% | Vol Surge: 13.94x"
+    }
+  ]
+}
