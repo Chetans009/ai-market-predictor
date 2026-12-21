@@ -40,16 +40,6 @@
     "reason": "High-beta volume breakout"
   },
   {
-    "symbol": "CANBK",
-    "price": 124.17,
-    "pred_return_pct": 44.73,
-    "target_price": 179.71,
-    "confidence": 36,
-    "vol_surge": 1.19,
-    "score": 0.3413,
-    "reason": "High-beta volume breakout"
-  },
-  {
     "symbol": "JIOFIN",
     "price": 204.5,
     "pred_return_pct": 37.03,
@@ -80,23 +70,33 @@
     "reason": "High-beta volume breakout"
   },
   {
-    "symbol": "NMDC",
-    "price": 65.8,
-    "pred_return_pct": 34.33,
-    "target_price": 88.39,
-    "confidence": 24,
-    "vol_surge": 1.41,
-    "score": 0.2818,
+    "symbol": "DIXON",
+    "price": 12740.0,
+    "pred_return_pct": 41.82,
+    "target_price": 18067.87,
+    "confidence": 29,
+    "vol_surge": 0.77,
+    "score": 0.2575,
     "reason": "High-beta volume breakout"
   },
   {
-    "symbol": "IDFCFIRSTB",
-    "price": 80.25,
-    "pred_return_pct": 39.72,
-    "target_price": 112.13,
-    "confidence": 27,
-    "vol_surge": 0.92,
-    "score": 0.2604,
+    "symbol": "KPITTECH",
+    "price": 561.75,
+    "pred_return_pct": 45.52,
+    "target_price": 817.46,
+    "confidence": 32,
+    "vol_surge": 0.54,
+    "score": 0.2557,
+    "reason": "High-beta volume breakout"
+  },
+  {
+    "symbol": "TMPV",
+    "price": 251.15,
+    "pred_return_pct": 37.39,
+    "target_price": 345.05,
+    "confidence": 24,
+    "vol_surge": 0.88,
+    "score": 0.2344,
     "reason": "High-beta volume breakout"
   }
 ]
