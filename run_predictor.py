@@ -10,26 +10,11 @@ HORIZON = os.environ.get("HORIZON", "day").lower()
 TOP_N = int(os.environ.get("TOP_N", "10"))
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "")
-
-HISTORY_FILE = "predictions_history.csv"
-SCORECARD_FILE = "SCORECARD.md"
-WEIGHTS_FILE = "model_weights.json"
-README_FILE = "README.md"
+HISTORY_FILE, SCORECARD_FILE, WEIGHTS_FILE, README_FILE = "predictions_history.csv", "SCORECARD.md", "model_weights.json", "README.md"
 LATEST_JSON = f"latest_{HORIZON}.json"
 CSV_HEADERS = ["run_date", "horizon", "symbol", "entry_price", "pred_return_pct", "target_price", "target_date", "vol_surge", "actual_price", "actual_return_pct", "direction_hit", "status"]
 NIFTY500_URL = "https://niftyindices.com"
-
-FALLBACK_UNIVERSE = [
-    "SUZLON.NS", "IREDA.NS", "RVNL.NS", "IRFC.NS", "MAZDOCK.NS", "COCHINSHIP.NS",
-    "BSE.NS", "CDSL.NS", "ANGELONE.NS", "KAYNES.NS", "DIXON.NS", "TRENT.NS",
-    "ETERNAL.NS", "PAYTM.NS", "POLICYBZR.NS", "HAL.NS", "BEL.NS", "BHEL.NS",
-    "KPITTECH.NS", "PERSISTENT.NS", "COFORGE.NS", "POLYCAB.NS", "KEI.NS",
-    "TATAELXSI.NS", "JIOFIN.NS", "ADANIPOWER.NS", "ADANIGREEN.NS", "NHPC.NS",
-    "SJVN.NS", "HUDCO.NS", "NBCC.NS", "NCC.NS", "KALYANKJIL.NS", "TITAGARH.NS",
-    "RELIANCE.NS", "INFY.NS", "SBIN.NS", "TMPV.NS", "ADANIENT.NS", "BAJFINANCE.NS",
-    "TATAPOWER.NS", "TATASTEEL.NS", "VEDL.NS", "HINDZINC.NS", "NMDC.NS",
-    "BANKBARODA.NS", "PNB.NS", "CANBK.NS", "IDFCFIRSTB.NS", "FEDERALBNK.NS"
-]
+FALLBACK_UNIVERSE = ["SUZLON.NS", "IREDA.NS", "RVNL.NS", "IRFC.NS", "MAZDOCK.NS", "COCHINSHIP.NS", "BSE.NS", "CDSL.NS", "ANGELONE.NS", "KAYNES.NS", "DIXON.NS", "TRENT.NS", "ETERNAL.NS", "PAYTM.NS", "POLICYBZR.NS", "HAL.NS", "BEL.NS", "BHEL.NS", "KPITTECH.NS", "PERSISTENT.NS", "COFORGE.NS", "POLYCAB.NS", "KEI.NS", "TATAELXSI.NS", "JIOFIN.NS", "ADANIPOWER.NS", "ADANIGREEN.NS", "NHPC.NS", "SJVN.NS", "HUDCO.NS", "NBCC.NS", "NCC.NS", "KALYANKJIL.NS", "TITAGARH.NS", "RELIANCE.NS", "INFY.NS", "SBIN.NS", "TMPV.NS", "ADANIENT.NS", "BAJFINANCE.NS"]
 
 def get_nifty500():
     try:
@@ -38,11 +23,9 @@ def get_nifty500():
             df = pd.read_csv(io.StringIO(resp.read().decode("utf-8", errors="ignore")))
         df.columns = [c.strip() for c in df.columns]
         syms = [f"{s.strip()}.NS" for s in df["Symbol"].dropna().unique() if str(s).strip().isalnum()]
-        if len(syms) >= 200:
-            return syms[:500]
+        return syms[:500] if len(syms) >= 200 else FALLBACK_UNIVERSE
     except Exception:
-        pass
-    return FALLBACK_UNIVERSE
+        return FALLBACK_UNIVERSE
 
 def load_weights():
     base = {"min_vol_surge": 1.1, "prob_weight": 0.65, "vol_weight": 0.35, "upside_multiplier": 1.0, "min_confidence": 25}
@@ -69,17 +52,10 @@ def save_history(rows):
 def evaluate_and_tune(rows):
     now_utc = datetime.utcnow()
     today_str = now_utc.strftime("%Y-%m-%d")
-    is_manual = (EVENT_NAME == "workflow_dispatch")
-    market_closed = (now_utc.hour >= 10) or is_manual
+    market_closed = (now_utc.hour >= 10) or (EVENT_NAME == "workflow_dispatch")
     updated = False
-
     for r in rows:
-        if r.get("status") != "PENDING":
-            continue
-        t_date = r.get("target_date", "")
-        # On manual run or after 3:30 PM IST, grade all pending DAY picks immediately; MONTH picks grade when target_date arrives
-        can_eval = (r.get("horizon") == "day" and market_closed) or (t_date <= today_str and market_closed)
-        if can_eval:
+        if r.get("status") == "PENDING" and ((r.get("horizon") == "day" and market_closed) or (r.get("target_date", "") <= today_str and market_closed)):
             try:
                 hist = yf.Ticker(f"{r['symbol']}.NS").history(period="1mo")
                 if not hist.empty:
@@ -93,37 +69,19 @@ def evaluate_and_tune(rows):
                     r["actual_price"], r["actual_return_pct"] = f"{eval_p:.2f}", f"{act_ret:.2f}"
                     r["direction_hit"], r["status"] = ("TRUE (WIN)" if act_ret >= win_t else "MISSED"), "EVALUATED"
                     updated = True
-                    print(f"[GRADED] {r['symbol']} ({r['horizon'].upper()}): Entry ₹{entry_p} -> Actual/High ₹{eval_p:.2f} ({act_ret:+.2f}%) => {r['direction_hit']}")
-            except Exception as e:
-                print(f"[SKIP EVAL] {r['symbol']}: {e}")
-
+                    print(f"[GRADED] {r['symbol']} ({r['horizon'].upper()}): Entry {entry_p} -> Actual {eval_p:.2f} ({act_ret:+.2f}%) => {r['direction_hit']}")
+            except Exception:
+                pass
     if updated:
         save_history(rows)
         ev = [r for r in rows if r.get("status") == "EVALUATED"][-30:]
         if len(ev) >= 5:
             w = load_weights()
             wr = sum(1 for r in ev if "TRUE" in r["direction_hit"]) / len(ev)
-            if wr < 0.45:
-                w["min_vol_surge"] = round(min(w["min_vol_surge"] + 0.15, 2.5), 2)
-            elif wr > 0.65:
-                w["min_vol_surge"] = round(max(w["min_vol_surge"] - 0.1, 1.1), 2)
+            w["min_vol_surge"] = round(min(w["min_vol_surge"] + 0.15, 2.5), 2) if wr < 0.45 else (round(max(w["min_vol_surge"] - 0.1, 1.1), 2) if wr > 0.65 else w["min_vol_surge"])
             with open(WEIGHTS_FILE, "w", encoding="utf-8") as f:
                 json.dump(w, f, indent=2)
     return rows
-
-def get_scorecard(rows):
-    ev = [r for r in rows if r.get("status") == "EVALUATED"]
-    pend = [r for r in rows if r.get("status") == "PENDING"]
-    if not ev:
-        return f"Pending evaluation: **{len(pend)}** picks awaiting 3:45 PM IST market close."
-    wins = sum(1 for r in ev if "TRUE" in r["direction_hit"])
-    summary = f"Evaluated: **{len(ev)}** | Came True: **{(wins/len(ev))*100:.1f}%** ({wins}/{len(ev)}) | Pending: **{len(pend)}**"
-    with open(SCORECARD_FILE, "w", encoding="utf-8") as f:
-        f.write(f"# AI Market Predictor Scorecard\n\n{summary}\n\n| Date | Horizon | Symbol | Entry | Pred % | Actual/High | Actual % | Outcome |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
-        for r in reversed(ev[-50:]):
-            mark = "✅ TRUE" if "TRUE" in r["direction_hit"] else "❌ MISSED"
-            f.write(f"| {r['run_date']} | {r['horizon'].upper()} | {r['symbol']} | {r['entry_price']} | {r['pred_return_pct']}% | {r['actual_price']} | {r['actual_return_pct']}% | **{mark}** |\n")
-    return summary
 
 def score_df(df, ticker, horizon, weights):
     try:
@@ -176,3 +134,30 @@ def get_ai_reason(stock):
     try:
         payload = json.dumps({"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": f"Indian stock analyst: 1 crisp sentence (max 12 words) on {stock['symbol']} (NSE), est +{stock['pred_return_pct']}%, vol {stock['vol_surge']}x. News: {headlines}"}], "temperature": 0.3, "max_tokens": 45}).encode("utf-8")
         req = urllib.request.Request("https://groq.com", data=payload, headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8"))["choices"][0]["message"]["content"].strip().replace("\n", " ").replace("|", "-")
+    except Exception:
+        return "High-beta volume breakout"
+
+def main():
+    weights, rows = load_weights(), evaluate_and_tune(load_history())
+    now_utc = datetime.utcnow()
+    today_str, now_str = now_utc.strftime("%Y-%m-%d"), now_utc.strftime("%Y-%m-%d %H:%M")
+
+    if now_utc.hour < 10 or EVENT_NAME == "workflow_dispatch":
+        universe = get_nifty500()
+        print(f"Scanning {len(universe)} Nifty 500 stocks for [{HORIZON.upper()}]...")
+        scored = []
+        for i in range(0, len(universe), 100):
+            batch = universe[i:i+100]
+            raw = yf.download(batch, period="1y", interval="1d", group_by="ticker", progress=False, threads=True)
+            if raw is not None and not raw.empty:
+                avail = set(raw.columns.get_level_values(0))
+                for t in batch:
+                    if t in avail and (res := score_df(raw[t], t, HORIZON, weights)):
+                        scored.append(res)
+        top_picks = sorted(scored, key=lambda x: x["score"], reverse=True)[:TOP_N]
+        t_date = (now_utc + timedelta(days=(0 if HORIZON == "day" else 30))).strftime("%Y-%m-%d")
+        existing = {(r["run_date"], r["horizon"], r["symbol"]) for r in rows}
+        for idx, s in enumerate(top_picks, 1):
+            s["reason"] = get_ai_reason(s)
