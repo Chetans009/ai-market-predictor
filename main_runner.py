@@ -245,3 +245,6 @@ def run():
     month_data = json.load(open("latest_month.json")) if os.path.exists("latest_month.json") else None
     update_readme(day_data, month_data)
     print(f"Done. Saved {len(top_picks)} picks to {latest_file} and updated README.md.")
+
+if __name__ == "__main__":
+    run()
